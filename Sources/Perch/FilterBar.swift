@@ -6,6 +6,9 @@ struct FilterBar: View {
     let model: AppModel
     let profileID: UUID
     @Binding var filter: MessageFilter
+    /// How many rows the stream is showing, so the bar can say how much is hidden.
+    let shownRowCount: Int
+    let rowLimit: Int
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -66,10 +69,19 @@ struct FilterBar: View {
                 Spacer()
 
                 if let statistics = model.statistics(for: profileID) {
-                    Text(TrafficSummary.text(for: statistics, rate: model.messagesPerSecond(for: profileID) ?? 0))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(TrafficSummary.text(for: statistics, rate: model.messagesPerSecond(for: profileID) ?? 0))
+                        if let scope = TrafficSummary.filterText(
+                            showing: shownRowCount,
+                            of: statistics.messageCount,
+                            rowLimit: rowLimit
+                        ) {
+                            Text(scope).foregroundStyle(.tertiary)
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
                 }
 
                 Button {

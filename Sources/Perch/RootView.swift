@@ -5,6 +5,8 @@ struct RootView: View {
     let model: AppModel
     @Binding var layout: LayoutState
     @State private var editing: EditorTarget?
+    /// Shared so selecting a topic in the tree narrows the stream.
+    @State private var streamFilter = MessageFilter()
     /// Width the tree pane had when the current divider drag began.
     @State private var dragStartWidth: Double?
 
@@ -22,8 +24,15 @@ struct RootView: View {
             // clamp rules unused.
             HStack(spacing: 0) {
                 if layout.topicTree.needsUpdates {
-                    TopicTreePane(model: model)
-                        .frame(width: layout.topicTree.currentWidth)
+                    Group {
+                        if let id = model.selectedProfileID {
+                            TopicTreeView(model: model, profileID: id, streamFilter: $streamFilter)
+                                .id(id)
+                        } else {
+                            TopicTreePane(model: model)
+                        }
+                    }
+                    .frame(width: layout.topicTree.currentWidth)
                 } else {
                     CollapsedRail(label: "Topic Tree") {
                         withAnimation(.easeOut(duration: 0.15)) { layout.topicTree.expand() }
@@ -40,7 +49,7 @@ struct RootView: View {
                 )
 
                 if let id = model.selectedProfileID {
-                    MessagePane(model: model, profileID: id)
+                    MessagePane(model: model, profileID: id, filter: $streamFilter)
                         .id(id)
                         .frame(minWidth: 360, maxWidth: .infinity)
                 } else {

@@ -8,24 +8,33 @@ import SwiftUI
 struct MessagePane: View {
     let model: AppModel
     let profileID: UUID
-    @State private var filter = MessageFilter()
+    /// Owned by RootView so the topic tree can narrow the stream.
+    @Binding var filter: MessageFilter
     @State private var selection: UInt64?
     @State private var showEvents = false
 
     private var stream: MessageStream? {
         guard let store = model.store(for: profileID) else { return nil }
-        return MessageStream(store: store, filter: filter)
+        return MessageStream(store: store, filter: filter, rowLimit: Self.rowLimit)
     }
+
+    private static let rowLimit = 2_000
 
     var body: some View {
         VStack(spacing: 0) {
-            FilterBar(model: model, profileID: profileID, filter: $filter)
+            let rows = showEvents ? [] : (stream?.rows() ?? [])
+            FilterBar(
+                model: model,
+                profileID: profileID,
+                filter: $filter,
+                shownRowCount: rows.count,
+                rowLimit: Self.rowLimit
+            )
             Divider()
 
             if showEvents {
                 EventLogView(model: model, profileID: profileID)
             } else if let stream {
-                let rows = stream.rows()
                 VSplitView {
                     StreamView(
                         model: model,

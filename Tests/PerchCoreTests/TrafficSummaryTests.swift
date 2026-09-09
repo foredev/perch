@@ -68,6 +68,37 @@ import Testing
         #expect(!text.contains("1 msgs"))
     }
 
+    @Test func filteredCountIsShownAgainstTheHeldTotal() {
+        // With a filter active the row count alone is ambiguous: 4 rows out of 4 received
+        // and 4 out of 60 000 mean very different things.
+        let text = TrafficSummary.filterText(showing: 4, of: 60_000)
+
+        #expect(digits(text).contains("4"))
+        #expect(digits(text).contains("60000"))
+        #expect(text.localizedCaseInsensitiveContains("of"))
+    }
+
+    @Test func filterTextIsNilWhenNothingIsFilteredOut() {
+        #expect(TrafficSummary.filterText(showing: 12, of: 12) == nil)
+    }
+
+    @Test func filterTextHandlesNoMatches() {
+        let text = TrafficSummary.filterText(showing: 0, of: 500)
+
+        #expect(text?.localizedCaseInsensitiveContains("no matches") == true)
+    }
+
+    @Test func filterTextIsNilForAnEmptyStore() {
+        #expect(TrafficSummary.filterText(showing: 0, of: 0) == nil)
+    }
+
+    @Test func filterTextNotesWhenTheRowLimitIsReached() {
+        // At the row cap the stream is showing a window, not a filtered set.
+        let text = TrafficSummary.filterText(showing: 2_000, of: 60_000, rowLimit: 2_000)
+
+        #expect(text?.localizedCaseInsensitiveContains("newest") == true)
+    }
+
     @Test func hugeCountsStayReadable() {
         let text = TrafficSummary.text(for: statistics(total: 12_345_678, held: 250_000), rate: 4_321)
 

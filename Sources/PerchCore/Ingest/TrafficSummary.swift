@@ -25,6 +25,21 @@ public enum TrafficSummary {
         return parts.joined(separator: " · ")
     }
 
+    /// How much of the held history the stream is currently showing, or nil when the
+    /// answer is "all of it".
+    ///
+    /// A bare row count is ambiguous: 4 rows out of 4 received and 4 out of 60 000 mean
+    /// very different things.
+    public static func filterText(showing shown: Int, of held: Int, rowLimit: Int? = nil) -> String? {
+        guard held > 0 else { return nil }
+        if let rowLimit, shown >= rowLimit, held > shown {
+            return "newest \(count(UInt64(shown))) of \(count(UInt64(held)))"
+        }
+        guard shown < held else { return nil }
+        guard shown > 0 else { return "no matches in \(count(UInt64(held)))" }
+        return "\(count(UInt64(shown))) of \(count(UInt64(held)))"
+    }
+
     private static func count(_ value: UInt64) -> String {
         formatter.string(from: NSNumber(value: value)) ?? String(value)
     }
