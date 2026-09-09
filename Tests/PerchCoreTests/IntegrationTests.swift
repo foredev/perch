@@ -469,6 +469,80 @@ final class BrokerIntegrationTests {
         #expect(cleared)
     }
 
+    @Test func publishedMessagesArriveWithPayloadAndPropertiesIntact() async throws {
+        let listener = connection(profile(
+            name: "listener",
+            version: .v5,
+            subscriptions: [Subscription(filter: "sent/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await listener.disconnect() } }
+        await listener.connect()
+
+        let sender = connection(profile(name: "sender", version: .v5))
+        defer { Task { await sender.disconnect() } }
+        await sender.connect()
+
+        var draft = PublishDraft(topic: "sent/one", input: PayloadInput(format: .hex, text: "00 ff 10"))
+        draft.qos = .atLeastOnce
+        draft.properties.userProperties = [UserProperty(name: "trace", value: "abc123")]
+        draft.properties.contentType = "application/octet-stream"
+        try await sender.publish(draft.makeSavedPublish(name: "test"))
+
+        let store = await listener.store
+        for _ in 0..<40 where store.statistics.messageCount == 0 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let received = try #require(store.ring.mostRecent(1).first)
+        #expect(received.payload == Data([0x00, 0xFF, 0x10]))
+        #expect(received.properties.contentType == "application/octet-stream")
+        #expect(received.properties.userProperties.contains { $0.name == "trace" && $0.value == "abc123" })
+    }
+
+    @Test func publishingWithPropertiesOnA311ConnectionStillSucceeds() async throws {
+        let connection = connection(profile(name: "v311 sender", version: .v3_1_1))
+        defer { Task { await connection.disconnect() } }
+        await connection.connect()
+
+        var draft = PublishDraft(topic: "sent/plain", input: PayloadInput(format: .text, text: "hello"))
+        draft.properties.userProperties = [UserProperty(name: "trace", value: "abc")]
+
+        // 3.1.1 has no properties; the same saved message must still send.
+        try await connection.publish(draft.makeSavedPublish(name: "test"))
+
+        let events = await connection.eventLog.events
+        #expect(events.contains { event in
+            if case let .published(topic, bytes) = event.kind { return topic == "sent/plain" && bytes == 5 }
+            return false
+        })
+    }
+
+    @Test func aRetainedPublishReachesALaterSubscriber() async throws {
+        let sender = connection(profile(name: "retainer"))
+        defer { Task { await sender.disconnect() } }
+        await sender.connect()
+
+        var draft = PublishDraft(topic: "sent/retained", input: PayloadInput(format: .text, text: "kept"))
+        draft.retain = true
+        draft.qos = .atLeastOnce
+        try await sender.publish(draft.makeSavedPublish(name: "keep"))
+        try await Task.sleep(for: .milliseconds(300))
+
+        let later = connection(profile(
+            name: "later",
+            subscriptions: [Subscription(filter: "sent/retained", qos: .atLeastOnce)]
+        ))
+        defer { Task { await later.disconnect() } }
+        await later.connect()
+
+        let store = await later.store
+        for _ in 0..<40 where store.statistics.messageCount == 0 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let received = try #require(store.ring.mostRecent(1).first)
+        #expect(String(decoding: received.payload, as: UTF8.self) == "kept")
+        #expect(received.retained)
+    }
+
     @Test func disconnectIsNotMistakenForADrop() async throws {
         let connection = connection(profile(name: "graceful"))
         await connection.setAutoReconnect(true)

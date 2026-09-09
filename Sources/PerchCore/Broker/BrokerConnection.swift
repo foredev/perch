@@ -188,12 +188,24 @@ public actor BrokerConnection {
     public func publish(_ publish: SavedPublish) async throws {
         guard let client, client.isActive() else { throw BrokerConnectionError.notConnected }
 
-        try await client.publish(
-            to: publish.topic,
-            payload: ByteBuffer(bytes: publish.payload),
-            qos: publish.qos.mqttQoS,
-            retain: publish.retain
-        )
+        // MQTT 3.1.1 has no properties. Dropping them silently beats refusing to send:
+        // the same saved message should work against either kind of broker.
+        if profile.version == .v5, !publish.properties.isEmpty {
+            _ = try await client.v5.publish(
+                to: publish.topic,
+                payload: ByteBuffer(bytes: publish.payload),
+                qos: publish.qos.mqttQoS,
+                retain: publish.retain,
+                properties: MQTTProperties(publish.properties)
+            )
+        } else {
+            try await client.publish(
+                to: publish.topic,
+                payload: ByteBuffer(bytes: publish.payload),
+                qos: publish.qos.mqttQoS,
+                retain: publish.retain
+            )
+        }
         record(.published(topic: publish.topic, bytes: publish.payload.count))
     }
 
@@ -367,6 +379,22 @@ public actor BrokerConnection {
         if let localized = (error as? LocalizedError)?.errorDescription { return localized }
         let described = "\(error)"
         return described.isEmpty ? "\(type(of: error))" : described
+    }
+}
+
+extension MQTTProperties {
+    /// Lowers the properties Perch composes into mqtt-nio's representation.
+    init(_ properties: MessageProperties) {
+        var list: [MQTTProperties.Property] = []
+        if let contentType = properties.contentType { list.append(.contentType(contentType)) }
+        if let responseTopic = properties.responseTopic { list.append(.responseTopic(responseTopic)) }
+        if let correlationData = properties.correlationData {
+            list.append(.correlationData(ByteBuffer(bytes: correlationData)))
+        }
+        for property in properties.userProperties {
+            list.append(.userProperty(property.name, property.value))
+        }
+        self.init(list)
     }
 }
 

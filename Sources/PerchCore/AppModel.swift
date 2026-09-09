@@ -217,6 +217,43 @@ public final class AppModel {
         }
     }
 
+    /// Sends a composed draft. Returns the error text on failure so the panel can show it.
+    @discardableResult
+    public func publish(_ draft: PublishDraft, on id: UUID) async -> String? {
+        guard let connection = connections[id] else { return "Not connected" }
+        do {
+            try await connection.publish(draft.makeSavedPublish(name: "ad hoc"))
+            return nil
+        } catch {
+            let message = error.localizedDescription
+            lastError = message
+            return message
+        }
+    }
+
+    // MARK: - Saved messages
+
+    public func savedPublishes(for id: UUID) -> [SavedPublish] {
+        profiles.first { $0.id == id }?.savedPublishes ?? []
+    }
+
+    /// Adds or replaces a named message on a profile, persisting it with the profile.
+    public func saveMessage(_ message: SavedPublish, on id: UUID) throws {
+        guard var profile = profiles.first(where: { $0.id == id }) else { return }
+        if let index = profile.savedPublishes.firstIndex(where: { $0.id == message.id }) {
+            profile.savedPublishes[index] = message
+        } else {
+            profile.savedPublishes.append(message)
+        }
+        try save(profile, password: nil)
+    }
+
+    public func deleteMessage(_ messageID: UUID, on id: UUID) throws {
+        guard var profile = profiles.first(where: { $0.id == id }) else { return }
+        profile.savedPublishes.removeAll { $0.id == messageID }
+        try save(profile, password: nil)
+    }
+
     /// Clears a retained value. Changes broker state, so the UI confirms before calling.
     public func clearRetained(topic: String, on id: UUID) async {
         guard let connection = connections[id] else {

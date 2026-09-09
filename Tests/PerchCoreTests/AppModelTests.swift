@@ -238,6 +238,81 @@ private struct StubNetworkMonitor: NetworkPathMonitoring {
         #expect(model.connectionCount == 1)
     }
 
+    @Test func savingAMessageStoresItOnTheProfileAndPersists() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        let message = SavedPublish(name: "reboot", topic: "fore/cmd/unit-7", payload: Data("{}".utf8), qos: .atLeastOnce)
+
+        try model.saveMessage(message, on: profile.id)
+
+        #expect(model.savedPublishes(for: profile.id).map(\.name) == ["reboot"])
+        // Saved messages live in profiles.json, so a new model sees them.
+        let reloaded = AppModel(
+            profileStore: ProfileStore(directory: directory),
+            secrets: secrets,
+            networkMonitor: StubNetworkMonitor()
+        )
+        #expect(reloaded.savedPublishes(for: profile.id).first?.topic == "fore/cmd/unit-7")
+    }
+
+    @Test func updatingASavedMessageKeepsItsIdentity() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        var message = SavedPublish(name: "reboot", topic: "a", payload: Data())
+        try model.saveMessage(message, on: profile.id)
+
+        message.topic = "b"
+        message.qos = .exactlyOnce
+        try model.saveMessage(message, on: profile.id)
+
+        #expect(model.savedPublishes(for: profile.id).count == 1)
+        #expect(model.savedPublishes(for: profile.id).first?.topic == "b")
+        #expect(model.savedPublishes(for: profile.id).first?.qos == .exactlyOnce)
+    }
+
+    @Test func deletingASavedMessageRemovesIt() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        let message = SavedPublish(name: "reboot", topic: "a", payload: Data())
+        try model.saveMessage(message, on: profile.id)
+
+        try model.deleteMessage(message.id, on: profile.id)
+
+        #expect(model.savedPublishes(for: profile.id).isEmpty)
+    }
+
+    @Test func savedMessagesAreScopedToTheirProfile() throws {
+        let first = BrokerProfile(name: "first", host: "a")
+        let second = BrokerProfile(name: "second", host: "b")
+        try model.save(first, password: nil)
+        try model.save(second, password: nil)
+
+        try model.saveMessage(SavedPublish(name: "only here", topic: "x", payload: Data()), on: first.id)
+
+        #expect(model.savedPublishes(for: first.id).count == 1)
+        #expect(model.savedPublishes(for: second.id).isEmpty)
+    }
+
+    @Test func aBinaryPayloadAndItsPropertiesRoundTripThroughDisk() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        var message = SavedPublish(name: "blob", topic: "bin", payload: Data([0x00, 0xFF, 0x10]))
+        message.properties.userProperties = [UserProperty(name: "trace", value: "abc")]
+        message.properties.contentType = "application/octet-stream"
+
+        try model.saveMessage(message, on: profile.id)
+        let reloaded = AppModel(
+            profileStore: ProfileStore(directory: directory),
+            secrets: secrets,
+            networkMonitor: StubNetworkMonitor()
+        )
+
+        let restored = reloaded.savedPublishes(for: profile.id).first
+        #expect(restored?.payload == Data([0x00, 0xFF, 0x10]))
+        #expect(restored?.properties.userProperties.first?.name == "trace")
+        #expect(restored?.properties.contentType == "application/octet-stream")
+    }
+
     @Test func statisticsAreNilForAProfileThatHasNeverConnected() throws {
         let profile = BrokerProfile(name: "idle", host: "localhost")
         try model.save(profile, password: nil)
