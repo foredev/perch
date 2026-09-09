@@ -251,6 +251,75 @@ public final class AppModel {
         }
     }
 
+    // MARK: - Subscriptions
+
+    /// Adds a subscription to a profile, and subscribes immediately if connected.
+    ///
+    /// The filter is validated here rather than at the broker: an invalid wildcard makes
+    /// most brokers close the connection, which is a confusing way to learn about a typo.
+    public func addSubscription(filter: String, qos: QoS, on id: UUID) throws {
+        guard var profile = profiles.first(where: { $0.id == id }) else { return }
+        let trimmed = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        let subscription = Subscription(filter: trimmed, qos: qos)
+        try subscription.validate()
+
+        if let index = profile.subscriptions.firstIndex(where: { $0.filter == trimmed }) {
+            // Subscribing twice to the same filter means the broker sends everything twice.
+            profile.subscriptions[index].qos = qos
+            profile.subscriptions[index].isMuted = false
+        } else {
+            profile.subscriptions.append(subscription)
+        }
+        try save(profile, password: nil)
+        applySubscriptions(on: id)
+    }
+
+    public func updateSubscription(_ subscription: Subscription, on id: UUID) throws {
+        guard var profile = profiles.first(where: { $0.id == id }) else { return }
+        var updated = subscription
+        updated.filter = subscription.filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        try updated.validate()
+
+        guard let index = profile.subscriptions.firstIndex(where: { $0.id == updated.id }) else { return }
+        profile.subscriptions[index] = updated
+        try save(profile, password: nil)
+        applySubscriptions(on: id)
+    }
+
+    /// Removes a subscription and tells the broker to stop sending it.
+    public func deleteSubscription(_ subscriptionID: UUID, on id: UUID) throws {
+        guard var profile = profiles.first(where: { $0.id == id }),
+              let subscription = profile.subscriptions.first(where: { $0.id == subscriptionID })
+        else { return }
+
+        profile.subscriptions.removeAll { $0.id == subscriptionID }
+        try save(profile, password: nil)
+
+        if let connection = connections[id] {
+            Task {
+                await connection.unsubscribe(from: [subscription.filter])
+                await refresh(id)
+            }
+        }
+    }
+
+    /// Muting hides a filter's messages without unsubscribing, so nothing is missed while
+    /// it is quiet — and unmuting needs no round trip to the broker.
+    public func setSubscriptionMuted(_ muted: Bool, id subscriptionID: UUID, on id: UUID) throws {
+        guard var profile = profiles.first(where: { $0.id == id }),
+              let index = profile.subscriptions.firstIndex(where: { $0.id == subscriptionID })
+        else { return }
+
+        profile.subscriptions[index].isMuted = muted
+        try save(profile, password: nil)
+    }
+
+    /// Re-applies a profile's subscriptions to its live connection, if any.
+    private func applySubscriptions(on id: UUID) {
+        guard connections[id] != nil, state(for: id).isConnected else { return }
+        Task { await subscribe(id) }
+    }
+
     // MARK: - Saved messages
 
     public func savedPublishes(for id: UUID) -> [SavedPublish] {

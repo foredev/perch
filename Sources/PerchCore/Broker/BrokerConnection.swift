@@ -185,6 +185,23 @@ public actor BrokerConnection {
         }
     }
 
+    /// Tells the broker to stop sending a filter.
+    ///
+    /// Does not throw: unsubscribing from something the broker has already forgotten is
+    /// not a failure worth surfacing, and the local list has already changed.
+    public func unsubscribe(from filters: [String]) async {
+        guard let client, client.isActive(), !filters.isEmpty else { return }
+        do {
+            try await client.unsubscribe(from: filters)
+            record(.unsubscribed(filters: filters))
+        } catch {
+            record(.subscribeRejected(
+                filter: filters.joined(separator: ", "),
+                reason: "unsubscribe failed: " + description(of: error)
+            ))
+        }
+    }
+
     public func publish(_ publish: SavedPublish) async throws {
         guard let client, client.isActive() else { throw BrokerConnectionError.notConnected }
 

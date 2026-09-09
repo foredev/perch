@@ -95,6 +95,19 @@ updates. The guards assert a floor well below these figures so they do not fail 
 a busy machine, but they will catch a change that makes ingest an order of
 magnitude slower.
 
+## Subscribing
+
+Select a broker, then type a topic filter into the **Add filter** field at the bottom of
+the Subscriptions list and press Return. It subscribes immediately if connected, and is
+saved to the profile so it is re-applied on every future connect and reconnect.
+
+Filters are validated as you add them — `fore/#/status` is refused with the reason,
+because `#` only means anything as the last level and most brokers close the connection
+over it rather than explaining.
+
+Hover a subscription to mute it (stays subscribed, hidden from the stream) or remove it
+(unsubscribes at the broker). Right-click to change its QoS.
+
 ## Browsing topics
 
 The tree pane shows the topic namespace one level at a time, with each node's

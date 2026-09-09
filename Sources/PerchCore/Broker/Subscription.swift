@@ -1,11 +1,22 @@
 import Foundation
 
-public enum SubscriptionError: Error, Equatable, Sendable {
+public enum SubscriptionError: Error, LocalizedError, Equatable, Sendable {
     case emptyFilter
     /// `#` matches every remaining level, so it is only meaningful as the final level.
     case misplacedMultiLevelWildcard
     /// `+` and `#` must each occupy an entire level: `a/+/b` is valid, `a/b+` is not.
     case wildcardWithinLevel
+
+    public var errorDescription: String? {
+        switch self {
+        case .emptyFilter:
+            "A topic filter is required"
+        case .misplacedMultiLevelWildcard:
+            "# matches everything after it, so it can only be the last level"
+        case .wildcardWithinLevel:
+            "+ and # must each take a whole level, as in a/+/b — not a/b+"
+        }
+    }
 }
 
 /// A topic filter Perch subscribes to on connect, plus its presentation in the UI.

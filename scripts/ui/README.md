@@ -31,6 +31,9 @@ swift scripts/ui/ax.swift find "Disconnect"
 swift scripts/ui/click.swift 664 508
 ```
 
+Activate the app before dumping (`osascript -e 'tell application "Perch" to activate'`):
+an unfocused window often exposes only the menu bar, which reads like a broken UI.
+
 `ax.swift` is usually the better tool: it needs no coordinates, reads the UI as text,
 and keeps working when the display is asleep. It also tells you what assistive
 technology can reach — a control that does not appear in `dump` is a control the

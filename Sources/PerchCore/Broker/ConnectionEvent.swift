@@ -9,6 +9,7 @@ public struct ConnectionEvent: Sendable, Identifiable, Equatable {
         case reconnectScheduled(attempt: Int, delay: TimeInterval)
         case failed(reason: String)
         case subscribed(granted: [(filter: String, qos: QoS)])
+        case unsubscribed(filters: [String])
         case subscribeRejected(filter: String, reason: String)
         case published(topic: String, bytes: Int)
         case networkUnavailable
@@ -22,6 +23,7 @@ public struct ConnectionEvent: Sendable, Identifiable, Equatable {
             case .reconnectScheduled: "reconnecting"
             case .failed: "failed"
             case .subscribed: "subscribed"
+            case .unsubscribed: "unsubscribed"
             case .subscribeRejected: "subscribe rejected"
             case .published: "published"
             case .networkUnavailable: "network unavailable"
@@ -40,6 +42,7 @@ public struct ConnectionEvent: Sendable, Identifiable, Equatable {
             case let (.reconnectScheduled(a1, a2), .reconnectScheduled(b1, b2)): a1 == b1 && a2 == b2
             case let (.failed(a), .failed(b)): a == b
             case let (.subscribed(a), .subscribed(b)): a.map(\.filter) == b.map(\.filter) && a.map(\.qos) == b.map(\.qos)
+            case let (.unsubscribed(a), .unsubscribed(b)): a == b
             case let (.subscribeRejected(a1, a2), .subscribeRejected(b1, b2)): a1 == b1 && a2 == b2
             case let (.published(a1, a2), .published(b1, b2)): a1 == b1 && a2 == b2
             default: false
@@ -63,7 +66,7 @@ public struct ConnectionEvent: Sendable, Identifiable, Equatable {
 
     public var severity: Severity {
         switch kind {
-        case .connecting, .connected, .disconnected, .subscribed, .published, .networkRestored:
+        case .connecting, .connected, .disconnected, .subscribed, .unsubscribed, .published, .networkRestored:
             .info
         case .reconnectScheduled, .networkUnavailable:
             .warning
@@ -88,6 +91,8 @@ public struct ConnectionEvent: Sendable, Identifiable, Equatable {
             "Connection failed: \(reason)"
         case let .subscribed(granted):
             "Subscribed to " + granted.map { "\($0.filter) (QoS \($0.qos.rawValue))" }.joined(separator: ", ")
+        case let .unsubscribed(filters):
+            "Unsubscribed from " + filters.joined(separator: ", ")
         case let .subscribeRejected(filter, reason):
             "Subscription to \(filter) rejected: \(reason)"
         case let .published(topic, bytes):

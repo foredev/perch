@@ -351,6 +351,95 @@ private struct StubNetworkMonitor: NetworkPathMonitoring {
         #expect(restored?.properties.contentType == "application/octet-stream")
     }
 
+    @Test func addingASubscriptionPersistsItOnTheProfile() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+
+        try model.addSubscription(filter: "fore/tele/#", qos: .atLeastOnce, on: profile.id)
+
+        let saved = model.profiles.first?.subscriptions
+        #expect(saved?.map(\.filter) == ["fore/tele/#"])
+        #expect(saved?.first?.qos == .atLeastOnce)
+        // Subscriptions live in profiles.json, so a new model sees them.
+        let reloaded = AppModel(
+            profileStore: ProfileStore(directory: directory),
+            secrets: secrets,
+            networkMonitor: StubNetworkMonitor()
+        )
+        #expect(reloaded.profiles.first?.subscriptions.map(\.filter) == ["fore/tele/#"])
+    }
+
+    @Test func anInvalidFilterIsRejectedWithItsReason() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+
+        // '#' must be the last level; the broker would drop the connection over it.
+        #expect(throws: SubscriptionError.misplacedMultiLevelWildcard) {
+            try model.addSubscription(filter: "fore/#/status", qos: .atMostOnce, on: profile.id)
+        }
+        #expect(throws: SubscriptionError.emptyFilter) {
+            try model.addSubscription(filter: "  ", qos: .atMostOnce, on: profile.id)
+        }
+        #expect(model.profiles.first?.subscriptions.isEmpty == true)
+    }
+
+    @Test func whitespaceAroundAFilterIsTrimmed() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+
+        // Pasted filters arrive with stray spaces and newlines.
+        try model.addSubscription(filter: "  fore/tele/#\n", qos: .atMostOnce, on: profile.id)
+
+        #expect(model.profiles.first?.subscriptions.first?.filter == "fore/tele/#")
+    }
+
+    @Test func addingTheSameFilterTwiceUpdatesRatherThanDuplicates() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        try model.addSubscription(filter: "fore/#", qos: .atMostOnce, on: profile.id)
+
+        try model.addSubscription(filter: "fore/#", qos: .exactlyOnce, on: profile.id)
+
+        // Two identical filters would mean the broker sending everything twice.
+        #expect(model.profiles.first?.subscriptions.count == 1)
+        #expect(model.profiles.first?.subscriptions.first?.qos == .exactlyOnce)
+    }
+
+    @Test func deletingASubscriptionRemovesIt() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        try model.addSubscription(filter: "fore/#", qos: .atMostOnce, on: profile.id)
+        let subscription = try #require(model.profiles.first?.subscriptions.first)
+
+        try model.deleteSubscription(subscription.id, on: profile.id)
+
+        #expect(model.profiles.first?.subscriptions.isEmpty == true)
+    }
+
+    @Test func mutingASubscriptionKeepsItButMarksIt() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        try model.addSubscription(filter: "$SYS/#", qos: .atMostOnce, on: profile.id)
+        let subscription = try #require(model.profiles.first?.subscriptions.first)
+
+        try model.setSubscriptionMuted(true, id: subscription.id, on: profile.id)
+
+        #expect(model.profiles.first?.subscriptions.first?.isMuted == true)
+        #expect(model.profiles.first?.subscriptions.count == 1)
+    }
+
+    @Test func subscriptionsAreScopedToTheirProfile() throws {
+        let first = BrokerProfile(name: "first", host: "a")
+        let second = BrokerProfile(name: "second", host: "b")
+        try model.save(first, password: nil)
+        try model.save(second, password: nil)
+
+        try model.addSubscription(filter: "only/here/#", qos: .atMostOnce, on: first.id)
+
+        #expect(model.profiles.first { $0.id == first.id }?.subscriptions.count == 1)
+        #expect(model.profiles.first { $0.id == second.id }?.subscriptions.isEmpty == true)
+    }
+
     @Test func statisticsAreNilForAProfileThatHasNeverConnected() throws {
         let profile = BrokerProfile(name: "idle", host: "localhost")
         try model.save(profile, password: nil)
