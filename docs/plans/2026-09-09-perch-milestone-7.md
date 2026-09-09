@@ -116,3 +116,30 @@ lists the numeric paths, and a payload-shape change does not break it.
 - History for a rare topic in a full ring stays bounded
 - Downsampling keeps the ends of the series
 - `swift test` green with and without Docker, measured
+
+
+---
+
+## Outcome
+
+Complete. 375 tests green, measured with Docker (32 s) and without (3.3 s), plus the
+bundle checks.
+
+Verified live against Mosquitto: a 60-point sine curve of `soc` plotted with the
+current value in the header, the field picker listing `soc`, `w`, `cells.0`,
+`cells.1`, and "1 without this field" correctly counting a `{"mode":"idle"}` message
+that carried no `soc`.
+
+Two things changed after seeing it run rather than from the plan:
+
+**Placement.** The chart first went under the tree, as the design sketch implied. In
+a 320 pt pane the axis was cramped and the value list was cut off entirely. It is now
+a History tab in the main pane, driven by the tree selection.
+
+**The picker's default was wrong.** Alphabetical ordering offered `cells.0` before
+`soc`, so the chart opened on a battery cell rather than the state of charge. Paths
+are now ordered shallow-first, then alphabetically.
+
+Not re-verified visually: the shallow-first default. The display became unavailable
+before another pass, and the change is covered by two unit tests
+(`shallowFieldsComeBeforeNestedOnes`, `withinADepthOrderIsAlphabetical`).

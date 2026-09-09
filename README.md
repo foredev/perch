@@ -6,14 +6,15 @@ firehose pointed at it.
 
 ## Status
 
-Milestones 1–6 of 8 complete. Perch connects to real brokers over TCP and TLS
+Milestones 1–7 of 8 complete. Perch connects to real brokers over TCP and TLS
 speaking MQTT 3.1.1 and 5, applies a profile's subscriptions, publishes,
 reconnects on its own after a broker restart or network change, absorbs
 messages into a bounded ring buffer and topic tree with per-topic counts and
 rates, and shows them in a filterable stream with a JSON-first payload inspector and a
 browsable topic tree with per-node counts, rates and retained values. It also
 publishes: text, JSON, hex, base64 or a file, with MQTT 5 properties and named
-saved messages. Per-topic charts arrive in Milestone 7. See
+saved messages, and charts a topic's numeric values over time. Milestone 8 covers
+ws/wss and mTLS end to end. See
 [`docs/plans/2026-09-09-perch-design.md`](docs/plans/2026-09-09-perch-design.md)
 for the full design and
 [`docs/plans/2026-09-09-perch-milestone-1.md`](docs/plans/2026-09-09-perch-milestone-1.md)
@@ -89,6 +90,23 @@ Right-click a node to copy its topic, narrow the stream to that topic or subtree
 or clear a retained value. Clearing publishes a zero-byte retained message — the
 only way MQTT offers — so it is confirmed first and stated plainly: it stops every
 future subscriber receiving the old value, not just this window.
+
+## History and charts
+
+Select a topic in the tree and the History tab plots its numeric values: a bare
+numeric payload, or a field picked out of JSON by a dotted path such as
+`nested.cells.0`. Fields are offered shallow-first, so a top-level `soc` comes
+before `cells.0`.
+
+What counts as a number is deliberately strict. `true` is not 1, and `{"soc":"78.4"}`
+is a text field — coercing either would invent a measurement the device never
+reported. Messages that lack the chosen field are skipped and counted rather than
+breaking the chart, because fleets change payload shape mid-stream.
+
+History is read from the same ring buffer as everything else, so no extra storage is
+kept per topic. The scan has an explicit budget: without one, plotting a topic with
+a single message in a full ring would walk a quarter of a million messages per
+frame. Long series are thinned to a point limit, keeping the first and last point.
 
 ## Publishing
 
