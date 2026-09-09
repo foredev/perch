@@ -7,6 +7,8 @@ struct RootView: View {
     @State private var editing: EditorTarget?
     /// Shared so selecting a topic in the tree narrows the stream.
     @State private var streamFilter = MessageFilter()
+    /// Shared so the main pane can show the selected topic's history.
+    @State private var selectedTopic: String?
     /// Width the tree pane had when the current divider drag began.
     @State private var dragStartWidth: Double?
 
@@ -26,7 +28,12 @@ struct RootView: View {
                 if layout.topicTree.needsUpdates {
                     Group {
                         if let id = model.selectedProfileID {
-                            TopicTreeView(model: model, profileID: id, streamFilter: $streamFilter)
+                            TopicTreeView(
+                                model: model,
+                                profileID: id,
+                                streamFilter: $streamFilter,
+                                selectedTopic: $selectedTopic
+                            )
                                 .id(id)
                         } else {
                             TopicTreePane(model: model)
@@ -49,7 +56,12 @@ struct RootView: View {
                 )
 
                 if let id = model.selectedProfileID {
-                    MessagePane(model: model, profileID: id, filter: $streamFilter)
+                    MessagePane(
+                        model: model,
+                        profileID: id,
+                        filter: $streamFilter,
+                        selectedTopic: $selectedTopic
+                    )
                         .id(id)
                         .frame(minWidth: 360, maxWidth: .infinity)
                 } else {

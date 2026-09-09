@@ -10,6 +10,8 @@ struct TopicTreeView: View {
     let profileID: UUID
     /// Selecting a node narrows the stream to that topic.
     @Binding var streamFilter: MessageFilter
+    /// The topic whose history the main pane shows. The tree is too narrow for a chart.
+    @Binding var selectedTopic: String?
     @State private var expanded: Set<String> = []
     @State private var selection: String?
     @State private var search = ""
@@ -20,6 +22,10 @@ struct TopicTreeView: View {
     }
 
     var body: some View {
+        treeSection
+    }
+
+    private var treeSection: some View {
         VStack(spacing: 0) {
             header
 
@@ -58,9 +64,11 @@ struct TopicTreeView: View {
                     .background(.quaternary.opacity(0.5))
             }
         }
+        .frame(minHeight: 160)
         .onChange(of: selection) { _, path in
             // Selecting a node is a request to see its traffic.
             streamFilter.topicFilter = path ?? ""
+            selectedTopic = path
         }
         .confirmationDialog(
             "Clear the retained value on this topic?",
@@ -116,6 +124,10 @@ struct TopicTreeView: View {
         }
         Button("Filter Stream to This Subtree") {
             streamFilter.topicFilter = row.path + "/#"
+        }
+        Button("Show History") {
+            selectedTopic = row.path
+            streamFilter.topicFilter = row.path
         }
         if row.isRetained {
             Divider()

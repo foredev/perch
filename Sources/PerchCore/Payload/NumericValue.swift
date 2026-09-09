@@ -33,7 +33,14 @@ public enum NumericValue {
 
         var found: [String] = []
         collectPaths(in: object, prefix: [], depth: 0, into: &found)
-        return found.sorted().prefix(maximumPaths).map { $0 }
+        // Shallow before deep, then alphabetical: a top-level field is nearly always the
+        // one wanted, and plain alphabetical order offered "cells.0" ahead of "soc".
+        let ordered = found.sorted { left, right in
+            let leftDepth = left.components(separatedBy: ".").count
+            let rightDepth = right.components(separatedBy: ".").count
+            return leftDepth == rightDepth ? left < right : leftDepth < rightDepth
+        }
+        return Array(ordered.prefix(maximumPaths))
     }
 
     // MARK: - Internals

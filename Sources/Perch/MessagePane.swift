@@ -11,19 +11,22 @@ struct MessagePane: View {
     let profileID: UUID
     /// Owned by RootView so the topic tree can narrow the stream.
     @Binding var filter: MessageFilter
+    /// The topic selected in the tree, whose history this pane can show.
+    @Binding var selectedTopic: String?
     @State private var selection: UInt64?
     @State private var tab: Tab = .messages
 
     private static let rowLimit = 2_000
 
     enum Tab: String, CaseIterable, Identifiable {
-        case messages, events, publish
+        case messages, history, events, publish
 
         var id: String { rawValue }
 
         var label: String {
             switch self {
             case .messages: "Messages"
+            case .history: "History"
             case .events: "Events"
             case .publish: "Publish"
             }
@@ -51,6 +54,16 @@ struct MessagePane: View {
             }
 
             switch tab {
+            case .history:
+                if let topic = selectedTopic, !topic.isEmpty {
+                    TopicHistoryView(model: model, profileID: profileID, topic: topic)
+                } else {
+                    Placeholder(
+                        icon: "chart.xyaxis.line",
+                        title: "No topic selected",
+                        detail: "Pick a topic in the tree to see its values over time."
+                    )
+                }
             case .events:
                 EventLogView(model: model, profileID: profileID)
             case .publish:
@@ -110,7 +123,7 @@ struct MessagePane: View {
                 }
             }
             .pickerStyle(.segmented)
-            .frame(width: 260)
+            .frame(width: 330)
 
             if let dropped = model.statistics(for: profileID)?.droppedCount, dropped > 0 {
                 Label("\(dropped) messages dropped — history is bounded", systemImage: "exclamationmark.triangle")

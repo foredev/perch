@@ -105,6 +105,19 @@ import Testing
         #expect(paths(#"{"zebra":1,"ant":2,"moose":3}"#) == ["ant", "moose", "zebra"])
     }
 
+    @Test func shallowFieldsComeBeforeNestedOnes() {
+        // Plain alphabetical order offered "cells.0" ahead of "soc", so the chart opened
+        // on a battery cell instead of the state of charge. A top-level field is nearly
+        // always the one wanted.
+        let discovered = paths(#"{"soc":78.4,"w":1420,"cells":[3.71,3.69]}"#)
+
+        #expect(discovered == ["soc", "w", "cells.0", "cells.1"])
+    }
+
+    @Test func withinADepthOrderIsAlphabetical() {
+        #expect(paths(#"{"b":{"y":1,"x":2},"a":3}"#) == ["a", "b.x", "b.y"])
+    }
+
     @Test func nonJSONPayloadOffersNothing() {
         #expect(paths("charging").isEmpty)
         #expect(paths("").isEmpty)
