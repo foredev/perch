@@ -1,0 +1,22 @@
+.DEFAULT_GOAL := help
+.PHONY: help test run app bundle-test check clean
+
+help: ## Show available targets
+	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*##' '{printf "  %-12s %s\n", $$1, $$2}'
+
+test: ## Run the PerchCore test suite
+	swift test
+
+run: ## Build and run Perch from the terminal (no bundle)
+	swift run Perch
+
+app: ## Build dist/Perch.app, ad-hoc signed
+	./scripts/build-app.sh
+
+bundle-test: ## Build the .app and verify the bundle launches
+	./Tests/scripts/test-build-app.sh
+
+check: test bundle-test ## Everything: unit tests plus bundle verification
+
+clean: ## Remove build products
+	rm -rf .build dist
