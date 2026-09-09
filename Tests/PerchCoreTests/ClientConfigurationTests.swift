@@ -85,6 +85,67 @@ import Testing
         #expect(configuration.connectTimeout == .milliseconds(250))
     }
 
+    @Test func anIPHostGetsAPlaceholderSNIAndKeepsChainVerification() throws {
+        // NIOSSL refuses to put an IP literal in SNI (RFC 6066), and mqtt-nio passes the
+        // host straight through, so TLS to an IP address failed outright. The fix sends a
+        // placeholder SNI and drops *hostname* verification only — the certificate chain
+        // is still checked against the trust roots.
+        let profile = BrokerProfile(
+            name: "by ip",
+            transport: .tls,
+            host: "192.168.1.50",
+            tls: TLSConfig(caCertificatePath: "/dev/null")
+        )
+
+        #expect(ClientConfiguration.isIPLiteral(profile.host))
+        let verification = ClientConfiguration.verification(for: profile.host, allowUntrusted: false)
+        #expect(verification == .noHostnameVerification)
+    }
+
+    @Test func anIPv6HostIsRecognisedToo() {
+        #expect(ClientConfiguration.isIPLiteral("::1"))
+        #expect(ClientConfiguration.isIPLiteral("fe80::1"))
+        #expect(ClientConfiguration.isIPLiteral("127.0.0.1"))
+    }
+
+    @Test func aDNSHostKeepsFullVerification() throws {
+        #expect(!ClientConfiguration.isIPLiteral("mqtt.example.com"))
+        #expect(!ClientConfiguration.isIPLiteral("localhost"))
+        #expect(ClientConfiguration.verification(for: "mqtt.example.com", allowUntrusted: false) == .fullVerification)
+    }
+
+    @Test func allowUntrustedStillWinsOverEverything() {
+        #expect(ClientConfiguration.verification(for: "192.168.1.50", allowUntrusted: true) == .none)
+        #expect(ClientConfiguration.verification(for: "mqtt.example.com", allowUntrusted: true) == .none)
+    }
+
+    @Test func aDNSHostSendsItsOwnNameAsSNI() throws {
+        let profile = BrokerProfile(name: "dns", transport: .tls, host: "mqtt.example.com")
+
+        let configuration = try ClientConfiguration.make(for: profile, secrets: secrets)
+
+        // nil means mqtt-nio uses the host, which is what we want for a real name.
+        #expect(configuration.sniServerName == nil)
+    }
+
+    @Test func anIPHostSendsThePlaceholderAsSNI() throws {
+        let profile = BrokerProfile(name: "ip", transport: .tls, host: "10.0.0.5")
+
+        let configuration = try ClientConfiguration.make(for: profile, secrets: secrets)
+
+        #expect(configuration.sniServerName == ClientConfiguration.placeholderSNI)
+    }
+
+    @Test func anIPHostOverPlainTCPNeedsNoPlaceholder() throws {
+        let profile = BrokerProfile(name: "ip tcp", transport: .tcp, host: "10.0.0.5")
+
+        let configuration = try ClientConfiguration.make(for: profile, secrets: secrets)
+
+        // SNI only exists in TLS; setting it for a plain connection would change the
+        // WebSocket Host header for no reason.
+        #expect(configuration.sniServerName == nil)
+    }
+
     @Test func credentialsComeFromTheSecretStore() throws {
         let profile = BrokerProfile(name: "auth", host: "localhost", username: "admin")
         try secrets.setSecret("hunter2", for: SecretKey(profileID: profile.id, kind: .password))

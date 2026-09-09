@@ -6,6 +6,12 @@ import Foundation
 /// a machine without it — a suite that only passes on the author's laptop is not a suite.
 final class MosquittoContainer {
     let port: Int
+    /// Extra listeners, present only when `certificates` was supplied.
+    let webSocketPort: Int
+    let tlsPort: Int
+    let mutualTLSPort: Int
+    let secureWebSocketPort: Int
+    let certificates: TestCertificates?
     private let name: String
     private let configDirectory: URL
 
@@ -16,8 +22,14 @@ final class MosquittoContainer {
         return run("/usr/bin/env", ["docker", "info"]).status == 0
     }
 
-    init(port: Int? = nil) throws {
+    /// Passing certificates adds TLS, mutual-TLS and secure-WebSocket listeners.
+    init(port: Int? = nil, certificates: TestCertificates? = nil) throws {
         self.port = port ?? Int.random(in: 21_000...29_000)
+        webSocketPort = self.port + 1
+        tlsPort = self.port + 2
+        mutualTLSPort = self.port + 3
+        secureWebSocketPort = self.port + 4
+        self.certificates = certificates
         name = "perch-test-\(UUID().uuidString.prefix(8).lowercased())"
         configDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("PerchMosquitto-\(UUID().uuidString)", isDirectory: true)
@@ -25,11 +37,53 @@ final class MosquittoContainer {
 
         // Mosquitto 2.x refuses remote connections without an explicit listener, and
         // anonymous access must be granted deliberately.
-        let configuration = """
-        listener 1883 0.0.0.0
+        var configuration = """
         allow_anonymous true
         max_queued_messages 100000
+
+        listener 1883 0.0.0.0
+
+        listener 9001 0.0.0.0
+        protocol websockets
         """
+
+        if certificates != nil {
+            for file in ["ca.pem", "server.pem", "server.key"] {
+                try FileManager.default.copyItem(
+                    at: certificatesDirectory!.appendingPathComponent(file),
+                    to: configDirectory.appendingPathComponent(file)
+                )
+            }
+            // Mosquitto refuses to start if it cannot read the key.
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o644],
+                ofItemAtPath: configDirectory.appendingPathComponent("server.key").path
+            )
+            configuration += """
+
+
+            listener 8883 0.0.0.0
+            cafile /mosquitto/config/ca.pem
+            certfile /mosquitto/config/server.pem
+            keyfile /mosquitto/config/server.key
+            require_certificate false
+
+            listener 8884 0.0.0.0
+            cafile /mosquitto/config/ca.pem
+            certfile /mosquitto/config/server.pem
+            keyfile /mosquitto/config/server.key
+            require_certificate true
+            use_identity_as_username true
+
+            listener 9002 0.0.0.0
+            protocol websockets
+            cafile /mosquitto/config/ca.pem
+            certfile /mosquitto/config/server.pem
+            keyfile /mosquitto/config/server.key
+            require_certificate false
+            """
+        }
+
         let configFile = configDirectory.appendingPathComponent("mosquitto.conf")
         try Data(configuration.utf8).write(to: configFile)
 
@@ -37,14 +91,26 @@ final class MosquittoContainer {
         try waitUntilAccepting()
     }
 
+    private var certificatesDirectory: URL? { certificates?.directory }
+
     private func start() throws {
-        let result = Self.run("/usr/bin/env", [
+        var arguments = [
             "docker", "run", "-d", "--rm",
             "--name", name,
             "-p", "\(port):1883",
-            "-v", "\(configDirectory.appendingPathComponent("mosquitto.conf").path):/mosquitto/config/mosquitto.conf:ro",
-            "eclipse-mosquitto:2",
-        ])
+            "-p", "\(webSocketPort):9001",
+            // Mount the whole directory: TLS needs the certificates beside the config.
+            "-v", "\(configDirectory.path):/mosquitto/config:ro",
+        ]
+        if certificates != nil {
+            arguments += [
+                "-p", "\(tlsPort):8883",
+                "-p", "\(mutualTLSPort):8884",
+                "-p", "\(secureWebSocketPort):9002",
+            ]
+        }
+        arguments.append("eclipse-mosquitto:2")
+        let result = Self.run("/usr/bin/env", arguments)
         guard result.status == 0 else {
             throw ContainerError.startFailed(result.output)
         }

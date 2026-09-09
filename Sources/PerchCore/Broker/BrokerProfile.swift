@@ -18,6 +18,9 @@ public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
     public var keepAlive: TimeInterval
     /// How long to wait for a connection before giving up.
     public var connectTimeout: TimeInterval
+    /// URL path for ws/wss connections. Brokers behind a proxy often use something other
+    /// than the conventional /mqtt.
+    public var webSocketPath: String
     /// MQTT 5 session expiry, in seconds. `nil` means the broker's default.
     public var sessionExpiry: TimeInterval?
     public var lastWill: LastWill?
@@ -37,6 +40,7 @@ public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
         cleanStart: Bool = true,
         keepAlive: TimeInterval = 60,
         connectTimeout: TimeInterval = 10,
+        webSocketPath: String = "/mqtt",
         sessionExpiry: TimeInterval? = nil,
         lastWill: LastWill? = nil,
         subscriptions: [Subscription] = [],
@@ -54,6 +58,7 @@ public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
         self.cleanStart = cleanStart
         self.keepAlive = keepAlive
         self.connectTimeout = connectTimeout
+        self.webSocketPath = webSocketPath.isEmpty ? "/mqtt" : webSocketPath
         self.sessionExpiry = sessionExpiry
         self.lastWill = lastWill
         self.subscriptions = subscriptions
@@ -76,7 +81,8 @@ public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
 extension BrokerProfile {
     private enum CodingKeys: String, CodingKey {
         case id, name, transport, host, port, clientID, version, username, tls
-        case cleanStart, keepAlive, connectTimeout, sessionExpiry, lastWill, subscriptions, savedPublishes
+        case cleanStart, keepAlive, connectTimeout, webSocketPath
+        case sessionExpiry, lastWill, subscriptions, savedPublishes
     }
 
     public init(from decoder: any Decoder) throws {
@@ -96,6 +102,7 @@ extension BrokerProfile {
             cleanStart: try container.decodeIfPresent(Bool.self, forKey: .cleanStart) ?? true,
             keepAlive: try container.decodeIfPresent(TimeInterval.self, forKey: .keepAlive) ?? 60,
             connectTimeout: try container.decodeIfPresent(TimeInterval.self, forKey: .connectTimeout) ?? 10,
+            webSocketPath: try container.decodeIfPresent(String.self, forKey: .webSocketPath) ?? "/mqtt",
             sessionExpiry: try container.decodeIfPresent(TimeInterval.self, forKey: .sessionExpiry),
             lastWill: try container.decodeIfPresent(LastWill.self, forKey: .lastWill),
             subscriptions: try container.decodeIfPresent([Subscription].self, forKey: .subscriptions) ?? [],

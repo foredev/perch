@@ -26,12 +26,55 @@ public enum ClientConfigurationError: Error, LocalizedError, Sendable {
 /// Translates a `BrokerProfile` into what mqtt-nio needs. Pure: creates no client and
 /// opens no socket, so every branch is unit-testable.
 public enum ClientConfiguration {
+    /// Sent as SNI when connecting to an IP address.
+    ///
+    /// RFC 6066 forbids IP literals in SNI and NIOSSL enforces it, while mqtt-nio passes
+    /// the host through unchanged — so TLS to an IP address failed before the handshake
+    /// began. A placeholder gets past that; brokers ignore an unrecognised SNI value.
+    public static let placeholderSNI = "mqtt.invalid"
+
+    /// True for IPv4 and IPv6 literals.
+    public static func isIPLiteral(_ host: String) -> Bool {
+        var v4 = in_addr()
+        if inet_pton(AF_INET, host, &v4) == 1 { return true }
+        var v6 = in6_addr()
+        // Strip the brackets IPv6 URLs are sometimes written with.
+        let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        return inet_pton(AF_INET6, bare, &v6) == 1
+    }
+
+    /// How strictly to verify the broker's certificate.
+    ///
+    /// Connecting by IP cannot verify a hostname — there is no name to check — so
+    /// hostname verification is dropped while the certificate chain is still validated
+    /// against the trust roots. That is a real reduction and is stated in the UI, but it
+    /// is the difference between a working connection and none.
+    public static func verification(
+        for host: String,
+        allowUntrusted: Bool
+    ) -> CertificateVerification {
+        if allowUntrusted { return .none }
+        return isIPLiteral(host) ? .noHostnameVerification : .fullVerification
+    }
+
     public static func make(
         for profile: BrokerProfile,
         secrets: any SecretStore
     ) throws -> MQTTClient.Configuration {
         let password = try secrets.secret(for: SecretKey(profileID: profile.id, kind: .password))
-        let tls = try profile.tls.map { try tlsConfiguration(from: $0) }
+        var tls = try profile.tls.map { try tlsConfiguration(from: $0) }
+
+        // An encrypted connection to an IP address needs both halves of the workaround:
+        // a placeholder SNI, and hostname verification off since the placeholder will not
+        // match the certificate.
+        let needsPlaceholder = profile.transport.isEncrypted && isIPLiteral(profile.host)
+        if needsPlaceholder {
+            if tls == nil { tls = TLSConfiguration.makeClientConfiguration() }
+            tls?.certificateVerification = verification(
+                for: profile.host,
+                allowUntrusted: profile.tls?.allowUntrusted ?? false
+            )
+        }
 
         return MQTTClient.Configuration(
             version: profile.version == .v5 ? .v5_0 : .v3_1_1,
@@ -42,7 +85,8 @@ public enum ClientConfiguration {
             useSSL: profile.transport.isEncrypted,
             useWebSockets: profile.transport == .ws || profile.transport == .wss,
             tlsConfiguration: tls.map { .niossl($0) },
-            webSocketURLPath: "/mqtt"
+            sniServerName: needsPlaceholder ? placeholderSNI : nil,
+            webSocketURLPath: profile.webSocketPath
         )
     }
 

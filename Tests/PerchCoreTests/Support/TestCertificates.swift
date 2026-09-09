@@ -8,6 +8,8 @@ struct TestCertificates {
     let caCertificate: URL
     let clientCertificate: URL
     let clientKey: URL
+    let serverCertificate: URL
+    let serverKey: URL
 
     init() throws {
         directory = FileManager.default.temporaryDirectory
@@ -16,6 +18,8 @@ struct TestCertificates {
         caCertificate = directory.appendingPathComponent("ca.pem")
         clientCertificate = directory.appendingPathComponent("client.pem")
         clientKey = directory.appendingPathComponent("client.key")
+        serverCertificate = directory.appendingPathComponent("server.pem")
+        serverKey = directory.appendingPathComponent("server.key")
 
         let caKey = directory.appendingPathComponent("ca.key")
         try Self.openssl(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
@@ -28,6 +32,19 @@ struct TestCertificates {
         try Self.openssl(["x509", "-req", "-in", request.path, "-days", "1",
                           "-CA", caCertificate.path, "-CAkey", caKey.path,
                           "-set_serial", "1", "-out", clientCertificate.path])
+
+        // The server certificate needs subject alternative names: TLS verification matches
+        // against SANs, and a CN alone is ignored by modern stacks including NIOSSL.
+        let serverRequest = directory.appendingPathComponent("server.csr")
+        try Self.openssl(["req", "-newkey", "rsa:2048", "-nodes",
+                          "-subj", "/CN=localhost",
+                          "-keyout", serverKey.path, "-out", serverRequest.path])
+        let extensions = directory.appendingPathComponent("server.ext")
+        try Data("subjectAltName=IP:127.0.0.1,DNS:localhost\n".utf8).write(to: extensions)
+        try Self.openssl(["x509", "-req", "-in", serverRequest.path, "-days", "1",
+                          "-CA", caCertificate.path, "-CAkey", caKey.path,
+                          "-set_serial", "2", "-extfile", extensions.path,
+                          "-out", serverCertificate.path])
     }
 
     func cleanUp() {
