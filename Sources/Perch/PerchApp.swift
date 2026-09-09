@@ -35,12 +35,32 @@ struct PerchApp: App {
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(model.selectedProfileID == nil)
 
+                Button("Pause Stream") {
+                    guard let id = model.selectedProfileID else { return }
+                    model.togglePause(id)
+                }
+                .keyboardShortcut(.space, modifiers: [])
+                .disabled(model.selectedProfileID.map { model.store(for: $0) == nil } ?? true)
+
+                Button("Clear Received Messages") {
+                    guard let id = model.selectedProfileID else { return }
+                    model.clearHistory(id)
+                }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(model.selectedProfileID.map { model.store(for: $0) == nil } ?? true)
+
                 Button("Resubscribe") {
                     guard let id = model.selectedProfileID else { return }
                     Task { await model.subscribe(id) }
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(model.selectedProfileID.map { !model.state(for: $0).isConnected } ?? true)
+            }
+            CommandGroup(replacing: .textEditing) {
+                Button("Find in Payloads") {
+                    NotificationCenter.default.post(name: .perchFocusSearch, object: nil)
+                }
+                .keyboardShortcut("f", modifiers: .command)
             }
             CommandGroup(after: .sidebar) {
                 Button(layout.wrappedValue.sidebar.isCollapsed ? "Show Connections" : "Hide Connections") {

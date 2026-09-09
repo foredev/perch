@@ -69,6 +69,39 @@ case "press", "find":
     } else {
         print("found [\(describe(target))]")
     }
+case "selectrow":
+    // Selects the nth row of the first table that has rows, so a selection can be made
+    // without guessing pixel coordinates.
+    let wanted = Int(needle) ?? 0
+    var done = false
+    walk(root, depth: 0) { element, _ in
+        guard !done else { return true }
+        let role = attribute(element, kAXRoleAttribute, as: String.self) ?? ""
+        guard role == kAXTableRole || role == kAXOutlineRole else { return false }
+        let rows = attribute(element, kAXRowsAttribute, as: [AXUIElement].self) ?? []
+        guard rows.count > wanted else { return false }
+        let target = rows[wanted]
+        AXUIElementSetAttributeValue(element, kAXSelectedRowsAttribute as CFString, [target] as CFArray)
+        print("selected row \(wanted) of \(rows.count)")
+        done = true
+        return true
+    }
+    if !done { print("no table with that many rows"); exit(1) }
+case "setfield":
+    // Types a value into the nth text field: ax.swift setfield "<index>|<value>"
+    let parts = needle.split(separator: "|", maxSplits: 1).map(String.init)
+    let wanted = Int(parts.first ?? "0") ?? 0
+    let value = parts.count > 1 ? parts[1] : ""
+    var fields: [AXUIElement] = []
+    walk(root, depth: 0) { element, _ in
+        if (attribute(element, kAXRoleAttribute, as: String.self) ?? "") == kAXTextFieldRole {
+            fields.append(element)
+        }
+        return false
+    }
+    guard fields.count > wanted else { print("only \(fields.count) text fields"); exit(1) }
+    let result = AXUIElementSetAttributeValue(fields[wanted], kAXValueAttribute as CFString, value as CFString)
+    print("set field \(wanted) to '\(value)' -> \(result == .success ? "ok" : "failed(\(result.rawValue))")")
 default:
-    print("usage: ax.swift dump | find <text> | press <text>"); exit(2)
+    print("usage: ax.swift dump | find <text> | press <text> | selectrow <n> | setfield <n>|<value>"); exit(2)
 }

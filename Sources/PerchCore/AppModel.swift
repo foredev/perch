@@ -114,6 +114,32 @@ public final class AppModel {
         ingestRates[id]
     }
 
+    /// Pausing freezes what the UI shows; the network keeps filling the ring, so nothing
+    /// is missed while the user reads.
+    public func isPaused(_ id: UUID) -> Bool {
+        connections[id]?.store.isPaused ?? false
+    }
+
+    public func togglePause(_ id: UUID) {
+        guard let store = connections[id]?.store else { return }
+        store.isPaused.toggle()
+        if !store.isPaused {
+            // Show what arrived while paused without waiting for the next message.
+            if let update = store.drain() {
+                ingestStatistics[id] = update.statistics
+                ingestRates[id] = update.messagesPerSecond
+            }
+        }
+    }
+
+    /// Discards received messages for one connection, leaving the connection itself alone.
+    public func clearHistory(_ id: UUID) {
+        guard let store = connections[id]?.store else { return }
+        store.clear()
+        ingestStatistics[id] = store.statistics
+        ingestRates[id] = 0
+    }
+
     /// The live store, for views that read history directly (the stream and tree panes).
     public func store(for id: UUID) -> MessageStore? {
         connections[id]?.store

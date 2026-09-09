@@ -22,7 +22,7 @@ struct RootView: View {
             // clamp rules unused.
             HStack(spacing: 0) {
                 if layout.topicTree.needsUpdates {
-                    TopicTreePane()
+                    TopicTreePane(model: model)
                         .frame(width: layout.topicTree.currentWidth)
                 } else {
                     CollapsedRail(label: "Topic Tree") {
@@ -39,8 +39,18 @@ struct RootView: View {
                     onEnded: { dragStartWidth = nil }
                 )
 
-                MessagePane(model: model)
+                if let id = model.selectedProfileID {
+                    MessagePane(model: model, profileID: id)
+                        .id(id)
+                        .frame(minWidth: 360, maxWidth: .infinity)
+                } else {
+                    Placeholder(
+                        icon: "point.3.connected.trianglepath.dotted",
+                        title: "No broker selected",
+                        detail: "Add a broker to get started."
+                    )
                     .frame(minWidth: 360, maxWidth: .infinity)
+                }
             }
         }
         .navigationTitle("Perch")
@@ -140,25 +150,23 @@ struct CollapsedRail: View {
     }
 }
 
+/// The tree itself lands in Milestone 5; until then say so rather than claiming the user
+/// needs to connect when they already have.
 struct TopicTreePane: View {
-    var body: some View {
-        Placeholder(icon: "list.bullet.indent", title: "Topic tree", detail: "Connect to a broker to browse topics.")
-    }
-}
-
-/// Until the message stream arrives in Milestone 3, this pane shows the selected
-/// connection's event log.
-struct MessagePane: View {
     let model: AppModel
 
     var body: some View {
-        if let id = model.selectedProfileID {
-            EventLogView(model: model, profileID: id)
+        if let id = model.selectedProfileID, let statistics = model.statistics(for: id) {
+            Placeholder(
+                icon: "list.bullet.indent",
+                title: "\(statistics.topicCount) topics seen",
+                detail: "The browsable topic tree is not built yet."
+            )
         } else {
             Placeholder(
-                icon: "point.3.connected.trianglepath.dotted",
-                title: "No broker selected",
-                detail: "Add a broker to get started."
+                icon: "list.bullet.indent",
+                title: "Topic tree",
+                detail: "Connect to a broker to browse topics."
             )
         }
     }

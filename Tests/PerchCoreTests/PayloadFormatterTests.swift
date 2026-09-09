@@ -133,6 +133,74 @@ import Testing
         #expect(seconds < 0.25, "formatting took \(seconds)s")
     }
 
+    @Test func numbersArePrintedExactlyAsPublished() {
+        // JSONSerialization round-trips numbers through Double: 78.4 comes back as
+        // 78.400000000000006, inventing precision the payload never had. A tool for
+        // inspecting messages must show what was actually sent.
+        let result = format(#"{"soc":78.4}"#)
+
+        #expect(result.format == .json)
+        #expect(result.text.contains("78.4"))
+        #expect(!result.text.contains("78.400000000000006"))
+    }
+
+    @Test func largeIntegersKeepEveryDigit() {
+        let result = format(#"{"id":12345678901234567890}"#)
+
+        #expect(result.text.contains("12345678901234567890"))
+    }
+
+    @Test func exponentNotationIsLeftAlone() {
+        let result = format(#"{"w":1.42e3}"#)
+
+        #expect(result.text.contains("1.42e3"))
+    }
+
+    @Test func keyOrderIsPreserved() {
+        // Sorting keys reorders a device's payload into something it never sent, which
+        // makes two messages harder to compare, not easier.
+        let result = format(#"{"zebra":1,"ant":2,"moose":3}"#)
+
+        let zebra = try! #require(result.text.range(of: "zebra"))
+        let ant = try! #require(result.text.range(of: "ant"))
+        #expect(zebra.lowerBound < ant.lowerBound)
+    }
+
+    @Test func stringEscapesAndUnicodeSurvive() {
+        let raw = "{\"path\":\"a\\/b\",\"emoji\":\"\u{1F426}\",\"quote\":\"say \\\"hi\\\"\",\"tab\":\"x\\ty\"}"
+        let result = PayloadFormatter.format(Data(raw.utf8))
+
+        #expect(result.format == .json)
+        #expect(result.text.contains("\u{1F426}"))
+        // Escapes must survive verbatim: re-encoding them changes what was published.
+        #expect(result.text.contains("\\\"hi\\\""))
+        #expect(result.text.contains("\\t"))
+    }
+
+    @Test func nestedStructureIsIndentedByDepth() {
+        let result = format(#"{"a":{"b":[1,{"c":2}]}}"#)
+
+        #expect(result.text.contains("\n  \"a\""))
+        #expect(result.text.contains("\n    \"b\""))
+        #expect(result.format == .json)
+    }
+
+    @Test func bracesInsideStringsDoNotAffectIndentation() {
+        let result = format(#"{"text":"{not a brace}","n":1}"#)
+
+        #expect(result.format == .json)
+        // A naive character scanner would indent on the brace inside the string.
+        #expect(result.text.contains(#""{not a brace}""#))
+        #expect(result.text.contains("\n  \"n\""))
+    }
+
+    @Test func emptyObjectsAndArraysStayCompact() {
+        let result = format(#"{"a":{},"b":[]}"#)
+
+        #expect(result.text.contains("{}"))
+        #expect(result.text.contains("[]"))
+    }
+
     @Test func previewIsSingleLineAndShort() {
         let result = format("{\n  \"a\": 1,\n  \"b\": 2\n}")
 

@@ -31,7 +31,7 @@ public enum PayloadFormatter {
         // A truncated payload is a fragment: pretty-printing it would claim a validity it
         // does not have, so show the raw prefix instead.
         if !isTruncated, looksLikeJSON(text) {
-            let outcome = prettyPrintJSON(Data(displayBytes))
+            let outcome = prettyPrintJSON(Data(displayBytes), text: text)
             if let pretty = outcome.pretty {
                 return FormattedPayload(format: .json, text: pretty, byteCount: byteCount)
             }
@@ -59,16 +59,15 @@ public enum PayloadFormatter {
         return first == "{" || first == "["
     }
 
-    /// Keys are sorted: JSONSerialization cannot preserve source order, and a stable
-    /// order beats an arbitrary one when comparing two messages by eye.
-    private static func prettyPrintJSON(_ data: Data) -> (pretty: String?, error: String?) {
+    /// Validity comes from JSONSerialization; the text comes from the scanner.
+    ///
+    /// Parsing tells us whether the payload really is JSON, but re-serializing it would
+    /// rewrite numbers through Double and sort the keys. So the parse result is discarded
+    /// and only its verdict is kept.
+    private static func prettyPrintJSON(_ data: Data, text: String) -> (pretty: String?, error: String?) {
         do {
-            let object = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
-            let pretty = try JSONSerialization.data(
-                withJSONObject: object,
-                options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            )
-            return (String(decoding: pretty, as: UTF8.self), nil)
+            _ = try JSONSerialization.jsonObject(with: data, options: [])
+            return (JSONPrettyPrinter.prettyPrint(text), nil)
         } catch {
             return (nil, (error as NSError).localizedDescription)
         }
@@ -90,7 +89,7 @@ public enum PayloadFormatter {
     }
 
     /// Classic offset / hex / ASCII dump, 16 bytes per line.
-    static func hexDump(_ bytes: some DataProtocol) -> String {
+    public static func hexDump(_ bytes: some DataProtocol) -> String {
         let data = Array(Data(bytes))
         var lines: [String] = []
         lines.reserveCapacity(data.count / 16 + 1)

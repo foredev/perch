@@ -183,6 +183,61 @@ private struct StubNetworkMonitor: NetworkPathMonitoring {
         #expect((model.messagesPerSecond(for: profile.id) ?? 0) > 0)
     }
 
+    @Test func pausingStopsUpdatesButNotIngest() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+        await model.connect(profile.id)
+        let store = try #require(model.store(for: profile.id))
+
+        model.togglePause(profile.id)
+        #expect(model.isPaused(profile.id))
+        for _ in 0..<100 {
+            store.ingest(topic: "a", payload: Data([1]), qos: QoS.atMostOnce, retained: false)
+        }
+        try await Task.sleep(for: .milliseconds(200))
+
+        // The figures the UI shows are frozen, while the ring keeps filling.
+        #expect(model.statistics(for: profile.id)?.messageCount == 0)
+        #expect(store.statistics.messageCount == 100)
+
+        model.togglePause(profile.id)
+        var seen = 0
+        for _ in 0..<40 {
+            seen = model.statistics(for: profile.id)?.messageCount ?? 0
+            if seen == 100 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(seen == 100)
+    }
+
+    @Test func pausingAProfileWithNoConnectionIsHarmless() throws {
+        let profile = BrokerProfile(name: "idle", host: "localhost")
+        try model.save(profile, password: nil)
+
+        model.togglePause(profile.id)
+
+        #expect(model.isPaused(profile.id) == false)
+    }
+
+    @Test func clearingHistoryEmptiesTheStoreButKeepsTheConnection() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+        await model.connect(profile.id)
+        let store = try #require(model.store(for: profile.id))
+        for _ in 0..<50 {
+            store.ingest(topic: "a/b", payload: Data([1]), qos: QoS.atMostOnce, retained: false)
+        }
+
+        model.clearHistory(profile.id)
+
+        #expect(store.statistics.messageCount == 0)
+        #expect(store.statistics.totalIngested == 0)
+        #expect(store.tree.nodeCount == 0)
+        #expect(model.statistics(for: profile.id)?.messageCount == 0)
+        // Clearing history is not disconnecting.
+        #expect(model.connectionCount == 1)
+    }
+
     @Test func statisticsAreNilForAProfileThatHasNeverConnected() throws {
         let profile = BrokerProfile(name: "idle", host: "localhost")
         try model.save(profile, password: nil)
