@@ -36,7 +36,7 @@ public enum ClientConfiguration {
         return MQTTClient.Configuration(
             version: profile.version == .v5 ? .v5_0 : .v3_1_1,
             keepAliveInterval: .seconds(Int64(profile.keepAlive)),
-            connectTimeout: .seconds(10),
+            connectTimeout: .milliseconds(Int64(profile.connectTimeout * 1000)),
             userName: profile.username,
             password: password,
             useSSL: profile.transport.isEncrypted,

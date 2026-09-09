@@ -1,0 +1,289 @@
+import Foundation
+import MQTTNIO
+import NIOCore
+
+public enum BrokerConnectionError: Error, Equatable, Sendable {
+    case notConnected
+    case invalidSubscription(filter: String, reason: String)
+}
+
+/// One broker connection: owns its `MQTTClient`, tracks state, and records every
+/// lifecycle event. One actor per profile, so connections never share mutable state.
+///
+/// `connect()` deliberately does not throw. A tool that has to be babysat through a
+/// broker restart is the wrong tool, so failures become state plus an event, and — when
+/// auto-reconnect is on — a scheduled retry.
+public actor BrokerConnection {
+    public private(set) var profile: BrokerProfile
+    public private(set) var state: ConnectionState = .disconnected
+    public private(set) var eventLog: EventLog
+
+    private let secrets: any SecretStore
+    private let backoff: BackoffPolicy
+    private var client: MQTTClient?
+    private var autoReconnect = false
+    private var reconnectTask: Task<Void, Never>?
+    private var attempt = 0
+    /// Set while an explicit disconnect is in progress, so the close listener does not
+    /// mistake a deliberate teardown for a dropped connection.
+    private var isDisconnecting = false
+
+    private var stateContinuations: [UUID: AsyncStream<ConnectionState>.Continuation] = [:]
+    private var eventContinuations: [UUID: AsyncStream<ConnectionEvent>.Continuation] = [:]
+
+    deinit {
+        // Last resort. Callers should disconnect first; without this a dropped connection
+        // would trap inside mqtt-nio's deinit instead of reporting anything useful.
+        if let client {
+            try? client.syncShutdownGracefully()
+        }
+    }
+
+    public init(
+        profile: BrokerProfile,
+        secrets: any SecretStore,
+        backoff: BackoffPolicy = .default,
+        eventCapacity: Int = 500
+    ) {
+        self.profile = profile
+        self.secrets = secrets
+        self.backoff = backoff
+        self.eventLog = EventLog(capacity: eventCapacity)
+    }
+
+    // MARK: - Observation
+
+    public func states() -> AsyncStream<ConnectionState> {
+        let id = UUID()
+        return AsyncStream { continuation in
+            stateContinuations[id] = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeStateContinuation(id) }
+            }
+        }
+    }
+
+    public func events() -> AsyncStream<ConnectionEvent> {
+        let id = UUID()
+        return AsyncStream { continuation in
+            eventContinuations[id] = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeEventContinuation(id) }
+            }
+        }
+    }
+
+    private func removeStateContinuation(_ id: UUID) { stateContinuations[id] = nil }
+    private func removeEventContinuation(_ id: UUID) { eventContinuations[id] = nil }
+
+    public func setAutoReconnect(_ enabled: Bool) {
+        autoReconnect = enabled
+    }
+
+    public func update(profile: BrokerProfile) {
+        self.profile = profile
+    }
+
+    // MARK: - Lifecycle
+
+    public func connect() async {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        isDisconnecting = false
+
+        await tearDownClient()
+        record(.connecting)
+        transition(to: .connecting)
+
+        let configuration: MQTTClient.Configuration
+        do {
+            configuration = try ClientConfiguration.make(for: profile, secrets: secrets)
+        } catch {
+            fail(reason: description(of: error))
+            return
+        }
+
+        let client = MQTTClient(
+            host: profile.host,
+            port: profile.port,
+            identifier: profile.clientID,
+            eventLoopGroupProvider: .createNew,
+            configuration: configuration
+        )
+        self.client = client
+
+        do {
+            let sessionPresent: Bool
+            if profile.version == .v5 {
+                let ack = try await client.v5.connect(cleanStart: profile.cleanStart, will: willV5())
+                sessionPresent = ack.sessionPresent
+            } else {
+                sessionPresent = try await client.connect(cleanSession: profile.cleanStart, will: will())
+            }
+            attempt = 0
+            record(.connected(sessionPresent: sessionPresent))
+            transition(to: .connected(sessionPresent: sessionPresent))
+            installCloseListener(for: client)
+        } catch {
+            // mqtt-nio traps if a client is deallocated without an explicit shutdown, so a
+            // failed client must be torn down here rather than left for deinit.
+            await tearDownClient()
+            fail(reason: description(of: error))
+        }
+    }
+
+    public func disconnect() async {
+        isDisconnecting = true
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        attempt = 0
+        await tearDownClient()
+        record(.disconnected(reason: nil))
+        transition(to: .disconnected)
+    }
+
+    public func subscribe(_ subscriptions: [Subscription]) async throws {
+        guard let client, client.isActive() else { throw BrokerConnectionError.notConnected }
+        let active = subscriptions.filter { !$0.filter.isEmpty }
+        guard !active.isEmpty else { return }
+
+        for subscription in active {
+            do {
+                try subscription.validate()
+            } catch {
+                throw BrokerConnectionError.invalidSubscription(
+                    filter: subscription.filter,
+                    reason: description(of: error)
+                )
+            }
+        }
+
+        let infos = active.map { MQTTSubscribeInfo(topicFilter: $0.filter, qos: $0.qos.mqttQoS) }
+        let acknowledgement = try await client.subscribe(to: infos)
+
+        var granted: [(filter: String, qos: QoS)] = []
+        for (subscription, code) in zip(active, acknowledgement.returnCodes) {
+            switch code {
+            case .grantedQoS0: granted.append((subscription.filter, .atMostOnce))
+            case .grantedQoS1: granted.append((subscription.filter, .atLeastOnce))
+            case .grantedQoS2: granted.append((subscription.filter, .exactlyOnce))
+            default:
+                record(.subscribeRejected(filter: subscription.filter, reason: "\(code)"))
+            }
+        }
+        if !granted.isEmpty {
+            record(.subscribed(granted: granted))
+        }
+    }
+
+    public func publish(_ publish: SavedPublish) async throws {
+        guard let client, client.isActive() else { throw BrokerConnectionError.notConnected }
+
+        try await client.publish(
+            to: publish.topic,
+            payload: ByteBuffer(bytes: publish.payload),
+            qos: publish.qos.mqttQoS,
+            retain: publish.retain
+        )
+        record(.published(topic: publish.topic, bytes: publish.payload.count))
+    }
+
+    // MARK: - Internals
+
+    private func will() -> (topicName: String, payload: ByteBuffer, qos: MQTTQoS, retain: Bool)? {
+        guard let lastWill = profile.lastWill else { return nil }
+        return (lastWill.topic, ByteBuffer(bytes: lastWill.payload), lastWill.qos.mqttQoS, lastWill.retain)
+    }
+
+    /// MQTT 5 carries properties alongside the will.
+    private func willV5() -> (topicName: String, payload: ByteBuffer, qos: MQTTQoS, retain: Bool, properties: MQTTProperties)? {
+        guard let lastWill = profile.lastWill else { return nil }
+        return (lastWill.topic, ByteBuffer(bytes: lastWill.payload), lastWill.qos.mqttQoS, lastWill.retain, .init())
+    }
+
+    /// mqtt-nio reports unexpected closes through a listener rather than the connect call.
+    private func installCloseListener(for client: MQTTClient) {
+        client.addCloseListener(named: "perch.\(profile.id.uuidString)") { [weak self] _ in
+            Task { await self?.handleUnexpectedClose() }
+        }
+    }
+
+    private func handleUnexpectedClose() async {
+        guard !isDisconnecting else { return }
+        record(.disconnected(reason: "connection closed by broker or network"))
+        transition(to: .disconnected)
+        scheduleReconnectIfEnabled()
+    }
+
+    private func fail(reason: String) {
+        record(.failed(reason: reason))
+        transition(to: .failed(reason: reason))
+        scheduleReconnectIfEnabled()
+    }
+
+    private func scheduleReconnectIfEnabled() {
+        guard autoReconnect, !isDisconnecting else { return }
+        attempt += 1
+        let delay = backoff.nextDelay(forAttempt: attempt)
+        record(.reconnectScheduled(attempt: attempt, delay: delay))
+        transition(to: .reconnecting(attempt: attempt, delay: delay))
+
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            await self?.reconnect()
+        }
+    }
+
+    private func reconnect() async {
+        guard autoReconnect, !isDisconnecting else { return }
+        let carriedAttempt = attempt
+        await connect()
+        // connect() resets the counter on success; restore it if we are still failing so
+        // the delay keeps growing instead of restarting at one second.
+        if case .failed = state { attempt = max(attempt, carriedAttempt) }
+    }
+
+    private func tearDownClient() async {
+        guard let client else { return }
+        client.removeCloseListener(named: "perch.\(profile.id.uuidString)")
+        if client.isActive() {
+            try? await client.disconnect()
+        }
+        try? await client.shutdown()
+        self.client = nil
+    }
+
+    private func transition(to newState: ConnectionState) {
+        state = newState
+        for continuation in stateContinuations.values {
+            continuation.yield(newState)
+        }
+    }
+
+    private func record(_ kind: ConnectionEvent.Kind) {
+        let event = ConnectionEvent(kind: kind)
+        eventLog.append(event)
+        for continuation in eventContinuations.values {
+            continuation.yield(event)
+        }
+    }
+
+    /// mqtt-nio errors stringify poorly; prefer a localized description when there is one.
+    private func description(of error: any Error) -> String {
+        if let localized = (error as? LocalizedError)?.errorDescription { return localized }
+        let described = "\(error)"
+        return described.isEmpty ? "\(type(of: error))" : described
+    }
+}
+
+extension QoS {
+    var mqttQoS: MQTTQoS {
+        switch self {
+        case .atMostOnce: .atMostOnce
+        case .atLeastOnce: .atLeastOnce
+        case .exactlyOnce: .exactlyOnce
+        }
+    }
+}

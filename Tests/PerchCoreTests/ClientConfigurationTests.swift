@@ -60,6 +60,31 @@ import Testing
         #expect(configuration.keepAliveInterval == .seconds(45))
     }
 
+    @Test func connectTimeoutIsCarriedThrough() throws {
+        let profile = BrokerProfile(name: "slow link", host: "localhost", connectTimeout: 30)
+
+        let configuration = try ClientConfiguration.make(for: profile, secrets: secrets)
+
+        #expect(configuration.connectTimeout == .seconds(30))
+    }
+
+    @Test func connectTimeoutDefaultsToTenSeconds() throws {
+        let profile = BrokerProfile(name: "default", host: "localhost")
+
+        let configuration = try ClientConfiguration.make(for: profile, secrets: secrets)
+
+        #expect(configuration.connectTimeout == .seconds(10))
+    }
+
+    @Test func subSecondConnectTimeoutSurvivesTheMapping() throws {
+        // Tests point at dead ports and must not wait ten seconds to find that out.
+        let profile = BrokerProfile(name: "impatient", host: "localhost", connectTimeout: 0.25)
+
+        let configuration = try ClientConfiguration.make(for: profile, secrets: secrets)
+
+        #expect(configuration.connectTimeout == .milliseconds(250))
+    }
+
     @Test func credentialsComeFromTheSecretStore() throws {
         let profile = BrokerProfile(name: "auth", host: "localhost", username: "admin")
         try secrets.setSecret("hunter2", for: SecretKey(profileID: profile.id, kind: .password))

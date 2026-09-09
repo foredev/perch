@@ -53,6 +53,7 @@ import Testing
         #expect(profile.version == .v5)
         #expect(profile.cleanStart)
         #expect(profile.keepAlive == 60)
+        #expect(profile.connectTimeout == 10)
         #expect(profile.username == nil)
         #expect(profile.subscriptions.isEmpty)
         #expect(profile.clientID.hasPrefix("perch-"))

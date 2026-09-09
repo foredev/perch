@@ -16,6 +16,8 @@ public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
     public var tls: TLSConfig?
     public var cleanStart: Bool
     public var keepAlive: TimeInterval
+    /// How long to wait for a connection before giving up.
+    public var connectTimeout: TimeInterval
     /// MQTT 5 session expiry, in seconds. `nil` means the broker's default.
     public var sessionExpiry: TimeInterval?
     public var lastWill: LastWill?
@@ -34,6 +36,7 @@ public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
         tls: TLSConfig? = nil,
         cleanStart: Bool = true,
         keepAlive: TimeInterval = 60,
+        connectTimeout: TimeInterval = 10,
         sessionExpiry: TimeInterval? = nil,
         lastWill: LastWill? = nil,
         subscriptions: [Subscription] = [],
@@ -50,6 +53,7 @@ public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
         self.tls = tls
         self.cleanStart = cleanStart
         self.keepAlive = keepAlive
+        self.connectTimeout = connectTimeout
         self.sessionExpiry = sessionExpiry
         self.lastWill = lastWill
         self.subscriptions = subscriptions
@@ -72,7 +76,7 @@ public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
 extension BrokerProfile {
     private enum CodingKeys: String, CodingKey {
         case id, name, transport, host, port, clientID, version, username, tls
-        case cleanStart, keepAlive, sessionExpiry, lastWill, subscriptions, savedPublishes
+        case cleanStart, keepAlive, connectTimeout, sessionExpiry, lastWill, subscriptions, savedPublishes
     }
 
     public init(from decoder: any Decoder) throws {
@@ -91,6 +95,7 @@ extension BrokerProfile {
             tls: try container.decodeIfPresent(TLSConfig.self, forKey: .tls),
             cleanStart: try container.decodeIfPresent(Bool.self, forKey: .cleanStart) ?? true,
             keepAlive: try container.decodeIfPresent(TimeInterval.self, forKey: .keepAlive) ?? 60,
+            connectTimeout: try container.decodeIfPresent(TimeInterval.self, forKey: .connectTimeout) ?? 10,
             sessionExpiry: try container.decodeIfPresent(TimeInterval.self, forKey: .sessionExpiry),
             lastWill: try container.decodeIfPresent(LastWill.self, forKey: .lastWill),
             subscriptions: try container.decodeIfPresent([Subscription].self, forKey: .subscriptions) ?? [],
