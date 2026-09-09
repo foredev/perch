@@ -44,6 +44,7 @@ step.
 | `Tests/PerchCoreTests` | Unit tests, runnable with `swift test` on a bare machine. |
 | `Tests/scripts` | Shell tests for the bundle. |
 | `scripts/build-app.sh` | Assembles and signs `dist/Perch.app`. |
+| `scripts/ui/` | Tools to drive and measure the running app; see its README. |
 
 Logic lives in `PerchCore` so behaviour is verifiable from the terminal without
 driving the GUI. Pane collapse/restore, for instance, is plain testable model
