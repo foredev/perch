@@ -270,7 +270,8 @@ public actor BrokerConnection {
                 topic: publish.topicName,
                 payload: payload,
                 qos: QoS(rawValue: Int(publish.qos.rawValue)) ?? .atMostOnce,
-                retained: publish.retain
+                retained: publish.retain,
+                properties: MessageProperties(publish.properties)
             )
         }
     }
@@ -350,6 +351,29 @@ public actor BrokerConnection {
         if let localized = (error as? LocalizedError)?.errorDescription { return localized }
         let described = "\(error)"
         return described.isEmpty ? "\(type(of: error))" : described
+    }
+}
+
+extension MessageProperties {
+    /// Lifts the MQTT 5 properties Perch displays out of mqtt-nio's enum.
+    init(_ properties: MQTTProperties) {
+        self.init()
+        for property in properties {
+            switch property {
+            case let .contentType(value):
+                contentType = value
+            case let .responseTopic(value):
+                responseTopic = value
+            case var .correlationData(buffer):
+                correlationData = buffer.readData(length: buffer.readableBytes)
+            case let .userProperty(name, value):
+                userProperties.append((name: name, value: value))
+            default:
+                // The rest are protocol mechanics (topic alias, subscription identifier)
+                // that say nothing about the message itself.
+                break
+            }
+        }
     }
 }
 

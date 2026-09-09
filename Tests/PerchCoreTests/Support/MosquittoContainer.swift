@@ -82,6 +82,18 @@ final class MosquittoContainer {
         _ = Self.run("/usr/bin/env", ["docker", "exec", name, "sh", "-c", script])
     }
 
+    /// Publishes with MQTT 5 user properties and a content type.
+    func publishWithProperties(topic: String, payload: String, properties: [(String, String)], contentType: String?) {
+        var arguments = ["docker", "exec", name, "mosquitto_pub", "-V", "5", "-t", topic, "-m", payload, "-q", "1"]
+        for (key, value) in properties {
+            arguments += ["-D", "publish", "user-property", key, value]
+        }
+        if let contentType {
+            arguments += ["-D", "publish", "content-type", contentType]
+        }
+        _ = Self.run("/usr/bin/env", arguments)
+    }
+
     /// Publishes raw bytes, for checking that binary payloads survive intact.
     func publishHex(topic: String, hex: String) {
         _ = Self.run("/usr/bin/env", [

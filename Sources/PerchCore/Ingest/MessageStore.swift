@@ -53,6 +53,7 @@ public final class MessageStore: @unchecked Sendable {
         payload: Data,
         qos: QoS,
         retained: Bool,
+        properties: MessageProperties = MessageProperties(),
         at time: Date = Date()
     ) {
         let id = lock.withLock {
@@ -68,7 +69,8 @@ public final class MessageStore: @unchecked Sendable {
             payload: payload,
             qos: qos,
             retained: retained,
-            timestamp: time
+            timestamp: time,
+            properties: properties
         ))
         tree.record(topic: topic, messageID: id, retained: retained, byteCount: payload.count, at: time)
     }

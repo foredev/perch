@@ -353,6 +353,58 @@ final class BrokerIntegrationTests {
         #expect(store.tree.node(at: ["load", "stream"])?.messageCount == 10_000)
     }
 
+    @Test func mqtt5UserPropertiesArriveWithTheMessage() async throws {
+        let connection = connection(profile(
+            name: "properties",
+            version: .v5,
+            subscriptions: [Subscription(filter: "props/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await connection.disconnect() } }
+        await connection.connect()
+
+        broker.publishWithProperties(
+            topic: "props/one",
+            payload: #"{"ok":true}"#,
+            properties: [("trace", "abc123"), ("tag", "first"), ("tag", "second")],
+            contentType: "application/json"
+        )
+
+        let store = await connection.store
+        var arrived = false
+        for _ in 0..<40 where !arrived {
+            if store.statistics.messageCount > 0 { arrived = true; break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(arrived)
+
+        let properties = try #require(store.ring.mostRecent(1).first?.properties)
+        #expect(properties.contentType == "application/json")
+        #expect(properties.userProperties.contains { $0.name == "trace" && $0.value == "abc123" })
+        // Duplicate names are legal in MQTT 5 and both must survive.
+        #expect(properties.userProperties.filter { $0.name == "tag" }.count == 2)
+    }
+
+    @Test func mqtt311MessagesCarryNoInventedProperties() async throws {
+        let connection = connection(profile(
+            name: "no properties",
+            version: .v3_1_1,
+            subscriptions: [Subscription(filter: "plain/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await connection.disconnect() } }
+        await connection.connect()
+
+        broker.publish(topic: "plain/one", payload: "hello", qos: 1)
+
+        let store = await connection.store
+        var arrived = false
+        for _ in 0..<40 where !arrived {
+            if store.statistics.messageCount > 0 { arrived = true; break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(arrived)
+        #expect(store.ring.mostRecent(1).first?.properties.isEmpty == true)
+    }
+
     @Test func disconnectIsNotMistakenForADrop() async throws {
         let connection = connection(profile(name: "graceful"))
         await connection.setAutoReconnect(true)
