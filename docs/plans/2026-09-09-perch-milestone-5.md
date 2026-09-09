@@ -135,7 +135,7 @@ cleared through the UI with the broker confirming it is gone.
 
 ## Outcome
 
-Complete. 291 tests green — 285 without Docker, 291 with it.
+Complete. 290 tests green, with and without Docker.
 
 One MQTT detail corrected an assumption in the plan. A broker forwarding a live
 publish to an *existing* subscriber strips the retain flag (3.1.1 §3.3.1.3), so the
@@ -161,3 +161,16 @@ independent client confirming the value is gone from the broker. Two attempts to
 drive the menu by synthesised right-click missed, the second because the window had
 moved to another display; chasing coordinates further was not worth the effort when
 the underlying path is already proved.
+
+### Process note
+
+Two commits in this milestone were made while the test suite did not compile: a new
+`TrafficSummary.filterText` test used the returned optional as a `String`. The
+"tests green" figure recorded here at the time was inferred, not measured — the
+`swift test` output had been filtered through a grep that matched nothing, and the
+empty result was read as success rather than as a missing signal.
+
+Fixed in the following commit. The lesson is the same one
+`superpowers:verification-before-completion` states: a grep that prints nothing is
+the absence of evidence, not evidence of absence, so a check must assert on what it
+expects to see rather than on the lack of what it fears.

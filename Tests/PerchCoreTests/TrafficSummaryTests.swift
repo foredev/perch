@@ -68,10 +68,10 @@ import Testing
         #expect(!text.contains("1 msgs"))
     }
 
-    @Test func filteredCountIsShownAgainstTheHeldTotal() {
+    @Test func filteredCountIsShownAgainstTheHeldTotal() throws {
         // With a filter active the row count alone is ambiguous: 4 rows out of 4 received
         // and 4 out of 60 000 mean very different things.
-        let text = TrafficSummary.filterText(showing: 4, of: 60_000)
+        let text = try #require(TrafficSummary.filterText(showing: 4, of: 60_000))
 
         #expect(digits(text).contains("4"))
         #expect(digits(text).contains("60000"))
@@ -82,10 +82,10 @@ import Testing
         #expect(TrafficSummary.filterText(showing: 12, of: 12) == nil)
     }
 
-    @Test func filterTextHandlesNoMatches() {
-        let text = TrafficSummary.filterText(showing: 0, of: 500)
+    @Test func filterTextHandlesNoMatches() throws {
+        let text = try #require(TrafficSummary.filterText(showing: 0, of: 500))
 
-        #expect(text?.localizedCaseInsensitiveContains("no matches") == true)
+        #expect(text.localizedCaseInsensitiveContains("no matches"))
     }
 
     @Test func filterTextIsNilForAnEmptyStore() {
