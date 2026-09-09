@@ -125,6 +125,48 @@ import Testing
         #expect(ring.snapshot().count == writers * perWriter)
     }
 
+    @Test func lookupFindsAMessageByID() {
+        let ring = MessageRing(capacity: 100, byteBudget: 1 << 20)
+        for sequence in UInt64(1)...50 { ring.append(message(sequence)) }
+
+        #expect(ring.message(withID: 1)?.id == 1)
+        #expect(ring.message(withID: 25)?.id == 25)
+        #expect(ring.message(withID: 50)?.id == 50)
+    }
+
+    @Test func lookupOfAnEvictedOrUnknownIDReturnsNil() {
+        let ring = MessageRing(capacity: 5, byteBudget: 1 << 20)
+        for sequence in UInt64(1)...10 { ring.append(message(sequence)) }
+
+        #expect(ring.message(withID: 3) == nil)
+        #expect(ring.message(withID: 999) == nil)
+        #expect(ring.message(withID: 6)?.id == 6)
+    }
+
+    @Test func lookupWorksAcrossWraparound() {
+        let ring = MessageRing(capacity: 4, byteBudget: 1 << 20)
+        for sequence in UInt64(1)...6 { ring.append(message(sequence)) }
+
+        // Physically the buffer now holds [5, 6, 3, 4]; a naive linear scan of storage
+        // order would mis-handle this.
+        #expect(ring.message(withID: 3)?.id == 3)
+        #expect(ring.message(withID: 6)?.id == 6)
+    }
+
+    @Test func lookupInAFullRingIsCheap() {
+        let ring = MessageRing(capacity: 250_000, byteBudget: 256 << 20)
+        for sequence in UInt64(1)...250_000 { ring.append(message(sequence, bytes: 16)) }
+
+        let start = ContinuousClock.now
+        for _ in 0..<1_000 {
+            _ = ring.message(withID: UInt64.random(in: 1...250_000))
+        }
+        let seconds = Double((ContinuousClock.now - start) / .seconds(1))
+
+        // Selecting a row must not copy the ring: a thousand lookups well inside a frame.
+        #expect(seconds < 0.016, "1000 lookups took \(seconds)s")
+    }
+
     @Test func capacityAndBudgetMustBePositive() {
         let ring = MessageRing(capacity: 0, byteBudget: 0)
 

@@ -73,6 +73,32 @@ public final class MessageRing: @unchecked Sendable {
         }
     }
 
+    /// Finds one message by id without copying the ring.
+    ///
+    /// Ids are assigned monotonically and the ring holds them in order, so this is a
+    /// binary search over logical positions — selecting a row must not cost a snapshot of
+    /// a quarter of a million messages.
+    public func message(withID id: UInt64) -> Message? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard count > 0 else { return nil }
+
+        var low = 0
+        var high = count - 1
+        while low <= high {
+            let middle = (low + high) / 2
+            guard let candidate = storage[(head + middle) % capacity] else { return nil }
+            if candidate.id == id {
+                return candidate
+            } else if candidate.id < id {
+                low = middle + 1
+            } else {
+                high = middle - 1
+            }
+        }
+        return nil
+    }
+
     public var messageCount: Int {
         lock.withLock { count }
     }
