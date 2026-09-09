@@ -27,6 +27,8 @@ public actor BrokerConnection {
     /// Set while an explicit disconnect is in progress, so the close listener does not
     /// mistake a deliberate teardown for a dropped connection.
     private var isDisconnecting = false
+    /// Nil until the first path report, so an initial "satisfied" is not treated as a change.
+    private var lastKnownPathSatisfied: Bool?
 
     private var stateContinuations: [UUID: AsyncStream<ConnectionState>.Continuation] = [:]
     private var eventContinuations: [UUID: AsyncStream<ConnectionEvent>.Continuation] = [:]
@@ -186,6 +188,33 @@ public actor BrokerConnection {
             retain: publish.retain
         )
         record(.published(topic: publish.topic, bytes: publish.payload.count))
+    }
+
+    // MARK: - Network changes
+
+    /// Called when the machine's network path changes.
+    ///
+    /// A restored path retries straight away rather than waiting out a backoff that may
+    /// have grown to 30 seconds — the usual case is a laptop waking up, where the user is
+    /// watching and expects Perch to come back at once.
+    public func networkPathChanged(satisfied: Bool) {
+        guard satisfied != lastKnownPathSatisfied else {
+            // Wi-Fi can emit several identical satisfied paths in a row; ignore repeats so
+            // retries do not stack up.
+            return
+        }
+        lastKnownPathSatisfied = satisfied
+
+        if satisfied {
+            record(.networkRestored)
+            guard autoReconnect, !isDisconnecting, !state.isConnected else { return }
+            reconnectTask?.cancel()
+            reconnectTask = Task { [weak self] in
+                await self?.reconnect()
+            }
+        } else {
+            record(.networkUnavailable)
+        }
     }
 
     // MARK: - Internals
