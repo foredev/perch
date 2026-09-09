@@ -9,6 +9,8 @@ struct FilterBar: View {
     /// How many rows the stream is showing, so the bar can say how much is hidden.
     let shownRowCount: Int
     let rowLimit: Int
+    /// True when the filter could not search the whole history.
+    let searchWasTruncated: Bool
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -98,6 +100,14 @@ struct FilterBar: View {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 4)
+            } else if searchWasTruncated {
+                // Say so rather than implying the filter searched everything held.
+                Text("Only the most recent messages were searched")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 4)

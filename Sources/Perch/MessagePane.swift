@@ -48,7 +48,8 @@ struct MessagePane: View {
                     profileID: profileID,
                     filter: $filter,
                     shownRowCount: rows.count,
-                    rowLimit: Self.rowLimit
+                    rowLimit: Self.rowLimit,
+                    searchWasTruncated: stream?.searchWasTruncated ?? false
                 )
                 Divider()
             }

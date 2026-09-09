@@ -38,13 +38,31 @@ public struct MessageStream: Sendable {
     public var filter: MessageFilter
     /// How many rows to materialize at most.
     public let rowLimit: Int
+    /// How many messages to examine when a filter is active.
+    ///
+    /// Without a budget, a filter matching nothing walked the whole ring on every frame.
+    /// The cost of the budget is that an old match may be out of reach, which the UI says
+    /// rather than implying the filter searched everything.
+    public let scanBudget: Int
     /// Payload bytes considered when building a row preview.
     private let previewBudget = 512
 
-    public init(store: MessageStore, filter: MessageFilter = MessageFilter(), rowLimit: Int = 2_000) {
+    public init(
+        store: MessageStore,
+        filter: MessageFilter = MessageFilter(),
+        rowLimit: Int = 2_000,
+        scanBudget: Int = 50_000
+    ) {
         self.store = store
         self.filter = filter
         self.rowLimit = max(1, rowLimit)
+        self.scanBudget = max(1, scanBudget)
+    }
+
+    /// True when a filter is active and the ring holds more messages than the budget
+    /// allows examining.
+    public var searchWasTruncated: Bool {
+        filter.isActive && store.ring.messageCount > scanBudget
     }
 
     public func rows() -> [MessageRow] {
@@ -52,10 +70,9 @@ public struct MessageStream: Sendable {
         var rows: [MessageRow] = []
         rows.reserveCapacity(min(rowLimit, store.ring.messageCount))
 
-        // Scan newest-first and stop as soon as the limit is reached: with an active
-        // filter this may walk further back, which is the cost of filtering, but it still
-        // never formats more than `rowLimit` payloads.
-        let scanLimit = filter.isActive ? store.ring.messageCount : rowLimit
+        // Scan newest-first and stop as soon as the limit is reached. With an active
+        // filter this walks further back, bounded by the budget.
+        let scanLimit = filter.isActive ? min(store.ring.messageCount, scanBudget) : rowLimit
         for message in store.ring.mostRecent(scanLimit) {
             guard rows.count < rowLimit else { break }
             guard filter.matches(message, topicIndex: index) else { continue }

@@ -59,6 +59,33 @@ import Testing
         #expect(profile.clientID.hasPrefix("perch-"))
     }
 
+    @Test func webSocketPathDefaultsToMQTT() {
+        #expect(BrokerProfile(name: "ws", transport: .ws, host: "h").webSocketPath == "/mqtt")
+        // An empty path would produce an invalid upgrade request.
+        #expect(BrokerProfile(name: "ws", host: "h", webSocketPath: "").webSocketPath == "/mqtt")
+    }
+
+    @Test func webSocketPathAndTLSPathsRoundTripThroughJSON() throws {
+        let profile = BrokerProfile(
+            name: "secure ws",
+            transport: .wss,
+            host: "mqtt.example.com",
+            tls: TLSConfig(
+                caCertificatePath: "/certs/ca.pem",
+                clientCertificatePath: "/certs/client.pem",
+                clientKeyPath: "/certs/client.key",
+                allowUntrusted: false
+            ),
+            webSocketPath: "/broker/mqtt"
+        )
+
+        let decoded = try JSONDecoder().decode(BrokerProfile.self, from: try JSONEncoder().encode(profile))
+
+        #expect(decoded.webSocketPath == "/broker/mqtt")
+        #expect(decoded.tls?.caCertificatePath == "/certs/ca.pem")
+        #expect(decoded.tls?.usesMutualTLS == true)
+    }
+
     @Test func generatedClientIDIsPrefixedAndUnique() {
         let first = BrokerProfile.generateClientID()
         let second = BrokerProfile.generateClientID()

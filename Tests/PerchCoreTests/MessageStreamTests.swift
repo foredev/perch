@@ -100,6 +100,57 @@ import Testing
         #expect(seconds < 0.2, "row build took \(seconds)s for 2 000 rows")
     }
 
+    @Test func aFilteredScanIsBounded() {
+        // A filter matching nothing used to walk the entire ring on every frame.
+        let store = MessageStore(capacity: 200_000, byteBudget: 64 << 20)
+        for index in 0..<200_000 {
+            store.ingest(topic: "noise/\(index % 50)", payload: Data([1]), qos: .atMostOnce, retained: false)
+        }
+        var filter = MessageFilter()
+        filter.topicFilter = "matches/nothing"
+
+        let budgeted = MessageStream(store: store, filter: filter, rowLimit: 100, scanBudget: 1_000)
+        let generous = MessageStream(store: store, filter: filter, rowLimit: 100, scanBudget: 200_000)
+
+        let budgetedStart = ContinuousClock.now
+        _ = budgeted.rows()
+        let budgetedCost = ContinuousClock.now - budgetedStart
+
+        let generousStart = ContinuousClock.now
+        _ = generous.rows()
+        let generousCost = ContinuousClock.now - generousStart
+
+        // Comparison, not a clock threshold: the budget must actually bound the work.
+        #expect(budgetedCost < generousCost / 3, "budgeted \(budgetedCost), generous \(generousCost)")
+    }
+
+    @Test func aFilteredStreamReportsWhenItStoppedSearching() {
+        let store = MessageStore(capacity: 10_000, byteBudget: 8 << 20)
+        for index in 0..<5_000 {
+            store.ingest(topic: "noise/\(index)", payload: Data([1]), qos: .atMostOnce, retained: false)
+        }
+        var filter = MessageFilter()
+        filter.topicFilter = "noise/0"
+        let stream = MessageStream(store: store, filter: filter, rowLimit: 100, scanBudget: 100)
+
+        // The UI must be able to say history was not fully searched, rather than implying
+        // the filter found everything there is.
+        #expect(stream.searchWasTruncated)
+        #expect(MessageStream(store: store, filter: filter, rowLimit: 100, scanBudget: 10_000).searchWasTruncated == false)
+    }
+
+    @Test func anUnfilteredStreamStopsAtTheRowLimitRegardless() {
+        let store = MessageStore(capacity: 10_000, byteBudget: 8 << 20)
+        for index in 0..<5_000 {
+            store.ingest(topic: "a/b", payload: Data([1]), qos: .atMostOnce, retained: false)
+        }
+
+        let stream = MessageStream(store: store, rowLimit: 50, scanBudget: 100)
+
+        #expect(stream.rows().count == 50)
+        #expect(stream.searchWasTruncated == false)
+    }
+
     @Test func previewIsBoundedEvenForAHugePayload() {
         let store = MessageStore(capacity: 10, byteBudget: 8 << 20)
         store.ingest(topic: "big", payload: Data(repeating: 0x41, count: 1 << 20), qos: .atMostOnce, retained: false)
