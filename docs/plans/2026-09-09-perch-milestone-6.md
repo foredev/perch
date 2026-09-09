@@ -135,3 +135,41 @@ value seen by a later subscriber and a user property surviving on MQTT 5.
 - MQTT 5 properties arrive; MQTT 3.1.1 publishes still succeed without them
 - Saved messages persist in `profiles.json` and re-fire
 - `swift test` green with and without Docker, measured not assumed
+
+
+---
+
+## Outcome
+
+Complete. 339 tests green, measured with Docker (32 s) and without (3.1 s), plus the
+bundle checks.
+
+The milestone's own work went to plan. What made it worth the time was a bug it
+exposed that had nothing to do with publishing.
+
+**State observation raced with connecting.** `AppModel` mirrored each connection's
+event and state `AsyncStream`, and the subscribing `Task` was spawned just before
+`connect()` was awaited. Every event of that connect could be emitted before the
+subscription existed, so the model held no state and no events while the socket was
+live: the toolbar offered "Connect" on a connected profile and the event log read
+"No events yet". Earlier milestones passed because the timing happened to favour
+them, and the existing test polled for two seconds, which hid it entirely.
+
+The fix treats stream items as triggers that re-read the actor's own state and log —
+idempotent, so a trigger arriving mid-refresh cannot duplicate an event — and every
+model-initiated operation refreshes on completion. Three tests now assert state and
+events are present the moment `connect()` returns, with no polling.
+
+**A harness limitation, not a bug.** Setting a text field's `AXValue` does not commit
+through a SwiftUI binding, so a field filled that way looks correct on screen while
+the view's state stays empty — which left the Publish button correctly disabled and
+sent nothing. `scripts/ui/ax.swift` gained a `focus` command so real keystrokes can
+be typed instead. The display locked before that path could be exercised end to end,
+so publishing from the UI is verified by unit and integration tests rather than
+interactively: payload bytes, content type and user properties arriving on MQTT 5, a
+3.1.1 publish with properties still succeeding, and a retained publish reaching a
+later subscriber.
+
+**Two timing assertions were measuring the machine.** A 16 ms bound on outline
+building failed in a debug build under load. It now compares expanding one branch
+against expanding all fifty, which is the laziness property it was meant to test.

@@ -6,13 +6,14 @@ firehose pointed at it.
 
 ## Status
 
-Milestones 1–5 of 8 complete. Perch connects to real brokers over TCP and TLS
+Milestones 1–6 of 8 complete. Perch connects to real brokers over TCP and TLS
 speaking MQTT 3.1.1 and 5, applies a profile's subscriptions, publishes,
 reconnects on its own after a broker restart or network change, absorbs
 messages into a bounded ring buffer and topic tree with per-topic counts and
 rates, and shows them in a filterable stream with a JSON-first payload inspector and a
-browsable topic tree with per-node counts, rates and retained values. Publishing
-from the UI and per-topic charts arrive in Milestones 6–7. See
+browsable topic tree with per-node counts, rates and retained values. It also
+publishes: text, JSON, hex, base64 or a file, with MQTT 5 properties and named
+saved messages. Per-topic charts arrive in Milestone 7. See
 [`docs/plans/2026-09-09-perch-design.md`](docs/plans/2026-09-09-perch-design.md)
 for the full design and
 [`docs/plans/2026-09-09-perch-milestone-1.md`](docs/plans/2026-09-09-perch-milestone-1.md)
@@ -89,6 +90,22 @@ or clear a retained value. Clearing publishes a zero-byte retained message — t
 only way MQTT offers — so it is confirmed first and stated plainly: it stops every
 future subscriber receiving the old value, not just this window.
 
+## Publishing
+
+The Publish tab composes a message as text, JSON, hex, base64 or a file. Hex accepts
+spaces, colons and `0x` prefixes; JSON must parse before it can be sent but is sent
+exactly as typed, since publishing something other than what is on screen would be
+its own kind of bug.
+
+Wildcards are rejected in a publish topic — MQTT reserves `+` and `#` for
+subscriptions, and brokers drop the connection over it. Retained sends confirm
+first and say what they mean: the broker keeps the message and hands it to every
+future subscriber. An empty retained payload is called out as clearing the value.
+
+MQTT 5 properties (content type, response topic, user properties) are sent on a
+version 5 connection and dropped silently on 3.1.1, so the same saved message works
+against either. Saved messages live on the profile in `profiles.json`.
+
 ## Reading payloads
 
 Payloads are shown as JSON when they are objects or arrays, as text otherwise, and
@@ -127,6 +144,7 @@ stored password and grepping the resulting file for it.
 | `Space` | Pause or resume the stream |
 | `⌘F` | Search payloads |
 | `⌘⌫` | Clear received messages |
+| `⌘↩` | Publish the composed message |
 
 Either pane collapses to a 28 pt rail with a chevron to reopen it. Dragging a
 divider past half a pane's minimum width snaps it shut.
