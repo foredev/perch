@@ -94,3 +94,37 @@ per-app rather than per-window layout, and the scan budgets' consequences.
 - Every transport reachable from the editor
 - No unbounded per-frame scan remains
 - `swift test` green with and without Docker, measured
+
+
+---
+
+## Outcome
+
+Complete. 397 tests green, measured with Docker (38 s) and without, plus bundle checks.
+
+**The milestone earned its place immediately.** TLS to an IP address had never worked.
+RFC 6066 forbids IP literals in SNI, NIOSSL enforces it, and mqtt-nio passes the host
+through unchanged, so every TLS connection to `127.0.0.1` or a LAN address threw
+`cannotUseIPAddressInSNI` before the handshake began. Four milestones of unit tests
+had passed over it, because the mapping they checked was correct — only the socket
+disagreed.
+
+The tests made the diagnosis unambiguous: TLS to `localhost` connected while TLS to
+`127.0.0.1` did not, and disabling verification changed nothing, which ruled out
+certificates. Perch now sends a placeholder SNI for IP hosts and drops hostname
+verification for those only, while still validating the chain.
+
+Ten transport tests run against a broker carrying plain, WebSocket, TLS, mutual-TLS
+and secure-WebSocket listeners. Verified in the running app as well: a TLS profile
+pointed at `127.0.0.1:8883` with a private CA connected, subscribed, and took 30
+messages at 14.9/s.
+
+Two further gaps closed:
+
+**The transports were unreachable.** `PerchCore` could configure TLS and WebSocket
+since Milestone 2, but the editor had no fields for any of it. A transport the UI
+cannot configure is, to a user, not supported.
+
+**The last unbounded scan.** `MessageStream.rows()` walked the whole ring on every
+frame when a filter was active. It now has the same explicit budget as `TopicHistory`
+and reports when it could not search everything.

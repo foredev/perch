@@ -1,7 +1,13 @@
 # Perch — a native macOS MQTT client
 
 **Date:** 2026-09-09
-**Status:** Design validated, ready for implementation
+**Status:** Implemented. All eight milestones complete; 397 tests.
+
+Deviations from this design, each recorded in the milestone document that made it:
+per-app rather than per-window layout persistence (Milestone 1), a hand-rolled split
+instead of `HSplitView` (Milestone 1), history and charts in the main pane rather than
+under the tree (Milestone 7), and JSON re-indented by a token scanner rather than
+re-serialized, which also preserves key order (Milestone 4).
 
 ## Purpose
 

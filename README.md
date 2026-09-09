@@ -6,15 +6,14 @@ firehose pointed at it.
 
 ## Status
 
-Milestones 1–7 of 8 complete. Perch connects to real brokers over TCP and TLS
+All eight milestones complete. Perch connects to real brokers over TCP and TLS
 speaking MQTT 3.1.1 and 5, applies a profile's subscriptions, publishes,
 reconnects on its own after a broker restart or network change, absorbs
 messages into a bounded ring buffer and topic tree with per-topic counts and
 rates, and shows them in a filterable stream with a JSON-first payload inspector and a
 browsable topic tree with per-node counts, rates and retained values. It also
 publishes: text, JSON, hex, base64 or a file, with MQTT 5 properties and named
-saved messages, and charts a topic's numeric values over time. Milestone 8 covers
-ws/wss and mTLS end to end. See
+saved messages, and charts a topic's numeric values over time. See
 [`docs/plans/2026-09-09-perch-design.md`](docs/plans/2026-09-09-perch-design.md)
 for the full design and
 [`docs/plans/2026-09-09-perch-milestone-1.md`](docs/plans/2026-09-09-perch-milestone-1.md)
@@ -56,6 +55,27 @@ step.
 Logic lives in `PerchCore` so behaviour is verifiable from the terminal without
 driving the GUI. Pane collapse/restore, for instance, is plain testable model
 code rather than view state.
+
+## Transports
+
+| Transport | Scheme | Proved against a real broker |
+|---|---|---|
+| TCP | `mqtt://` | yes |
+| TLS | `mqtts://` | yes, with a private CA |
+| Mutual TLS | `mqtts://` | yes, and refused without a client certificate |
+| WebSocket | `ws://` | yes, messages both ways |
+| Secure WebSocket | `wss://` | yes, with a private CA |
+
+MQTT 3.1.1 and MQTT 5 both work on every transport.
+
+For TLS, point the profile at your CA certificate; for mutual TLS add the client
+certificate and its unencrypted PEM key. "Allow untrusted certificates" exists for
+self-signed brokers and says plainly what it costs.
+
+**Connecting by IP address:** RFC 6066 forbids IP literals in TLS SNI, so Perch sends
+a placeholder and skips *hostname* verification for IP hosts while still validating
+the certificate chain against your trust roots. The editor says so where the choice
+is made. Connect by DNS name to keep full verification.
 
 ## Measured throughput
 
@@ -138,6 +158,22 @@ three, which is why it is used only to decide whether the payload really is JSON
 Payloads over 1 MB are truncated for display with a marker, and a truncated payload
 is never pretty-printed — formatting a fragment would claim a validity it does not
 have.
+
+## Limitations
+
+Deliberate, and worth knowing before you rely on Perch:
+
+- **No on-disk message history.** History is the in-memory ring buffer; quitting
+  discards it. Dropped messages are always counted and shown rather than hidden.
+- **Bounded searching.** Filtering the stream and plotting a topic each scan the most
+  recent 50 000 messages, not the whole ring. Both say when they stopped early
+  instead of implying they searched everything.
+- **No Protobuf, CBOR or MessagePack decoding.** JSON, text and hex only.
+- **Ad-hoc signed.** Fine on your own machines; distributing it means signing with a
+  Developer ID and notarizing.
+- **Layout is per-app, not per-window.** The per-window approach lost the layout on
+  relaunch; see the Milestone 1 notes.
+- **One window.** Several brokers can be connected at once, but they share one window.
 
 ## Where your data lives
 
