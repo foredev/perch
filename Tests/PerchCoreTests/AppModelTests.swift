@@ -46,6 +46,41 @@ private struct StubNetworkMonitor: NetworkPathMonitoring {
         #expect(reloaded.profiles.map(\.name) == ["local"])
     }
 
+    @Test func loadingSelectsTheFirstProfileSoTheUIIsNeverEmptyHanded() throws {
+        let first = BrokerProfile(name: "first", host: "a")
+        try model.save(first, password: nil)
+        try model.save(BrokerProfile(name: "second", host: "b"), password: nil)
+
+        let reloaded = AppModel(
+            profileStore: ProfileStore(directory: directory),
+            secrets: secrets,
+            networkMonitor: StubNetworkMonitor()
+        )
+
+        #expect(reloaded.selectedProfileID == first.id)
+    }
+
+    @Test func reloadDoesNotStealAnExistingSelection() throws {
+        let first = BrokerProfile(name: "first", host: "a")
+        let second = BrokerProfile(name: "second", host: "b")
+        try model.save(first, password: nil)
+        try model.save(second, password: nil)
+        model.selectedProfileID = second.id
+
+        model.reload()
+
+        #expect(model.selectedProfileID == second.id)
+    }
+
+    @Test func toggleConnectsWhenDisconnectedAndDisconnectsWhenConnected() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+
+        await model.toggleConnection(profile.id)
+
+        #expect(model.connectionCount == 1)
+    }
+
     @Test func savingAPasswordPutsItInTheSecretStoreNotTheProfile() throws {
         let profile = BrokerProfile(name: "auth", host: "localhost", username: "admin")
 

@@ -48,6 +48,9 @@ struct RootView: View {
             BrokerEditor(model: model, existing: target.profile)
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                ConnectButton(model: model)
+            }
             ToolbarItem(placement: .navigation) {
                 Button {
                     withAnimation(.easeOut(duration: 0.15)) { layout.topicTree.toggle() }
@@ -66,6 +69,27 @@ struct RootView: View {
                 if visibility == .detailOnly { layout.sidebar.collapse() } else { layout.sidebar.expand() }
             }
         )
+    }
+}
+
+/// Connect or disconnect the selected broker. In the toolbar rather than hover-only, so
+/// it is reachable by keyboard and visible to assistive technology.
+struct ConnectButton: View {
+    let model: AppModel
+
+    var body: some View {
+        let id = model.selectedProfileID
+        let state = id.map { model.state(for: $0) } ?? .disconnected
+
+        Button {
+            guard let id else { return }
+            Task { await model.toggleConnection(id) }
+        } label: {
+            Label(state.isConnected ? "Disconnect" : "Connect",
+                  systemImage: state.isConnected ? "stop.circle" : "play.circle")
+        }
+        .disabled(id == nil || state.isBusy)
+        .help(state.isConnected ? "Disconnect from the selected broker (⌘K)" : "Connect to the selected broker (⌘K)")
     }
 }
 

@@ -53,6 +53,12 @@ final class MosquittoContainer {
     /// Restarts the broker, for testing that Perch recovers on its own.
     func restart() throws {
         _ = Self.run("/usr/bin/env", ["docker", "stop", "-t", "0", name])
+        // --rm removal is asynchronous; starting again too soon collides with the old name.
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            if Self.run("/usr/bin/env", ["docker", "inspect", name]).status != 0 { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
         try start()
         try waitUntilAccepting()
     }

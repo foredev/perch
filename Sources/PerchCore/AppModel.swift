@@ -47,6 +47,11 @@ public final class AppModel {
     public func reload() {
         do {
             profiles = try profileStore.load()
+            // Never leave the UI empty-handed when there is something to show, but do not
+            // steal a selection the user has already made.
+            if selectedProfileID == nil || !profiles.contains(where: { $0.id == selectedProfileID }) {
+                selectedProfileID = profiles.first?.id
+            }
             lastError = nil
         } catch {
             // Keep whatever is in memory and tell the user; discarding profiles because one
@@ -125,11 +130,26 @@ public final class AppModel {
         await connection.connect()
     }
 
+    /// Connect or disconnect, whichever the current state calls for.
+    ///
+    /// No explicit subscribe here: the connection applies the profile's subscriptions
+    /// itself after every successful connect, including reconnects. Asking again would
+    /// double every entry in the event log and misrepresent what happened.
+    public func toggleConnection(_ id: UUID) async {
+        if state(for: id).isConnected {
+            await disconnect(id)
+        } else {
+            await connect(id)
+        }
+    }
+
     public func disconnect(_ id: UUID) async {
         guard let connection = connections[id] else { return }
         await connection.disconnect()
     }
 
+    /// Manual resubscribe, for the Connection ▸ Resubscribe command. Normal connects do
+    /// not need it.
     public func subscribe(_ id: UUID) async {
         guard let connection = connections[id],
               let profile = profiles.first(where: { $0.id == id })

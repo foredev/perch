@@ -67,12 +67,7 @@ struct ConnectionsSidebar: View {
     }
 
     private func toggle(_ id: UUID) async {
-        if model.state(for: id).isConnected {
-            await model.disconnect(id)
-        } else {
-            await model.connect(id)
-            await model.subscribe(id)
-        }
+        await model.toggleConnection(id)
     }
 }
 
@@ -98,10 +93,7 @@ struct BrokerRow: View {
             Spacer(minLength: 4)
             if isHovering || state.isBusy {
                 Button {
-                    Task {
-                        if state.isConnected { await model.disconnect(profile.id) }
-                        else { await model.connect(profile.id); await model.subscribe(profile.id) }
-                    }
+                    Task { await model.toggleConnection(profile.id) }
                 } label: {
                     Image(systemName: state.isConnected ? "stop.circle" : "play.circle")
                 }

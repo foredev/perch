@@ -16,12 +16,32 @@ struct PerchApp: App {
         )
     }
 
+    private var connectLabel: String {
+        guard let id = model.selectedProfileID else { return "Connect" }
+        return model.state(for: id).isConnected ? "Disconnect" : "Connect"
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(model: model, layout: layout)
         }
         .defaultSize(width: 1_280, height: 800)
         .commands {
+            CommandMenu("Connection") {
+                Button(connectLabel) {
+                    guard let id = model.selectedProfileID else { return }
+                    Task { await model.toggleConnection(id) }
+                }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(model.selectedProfileID == nil)
+
+                Button("Resubscribe") {
+                    guard let id = model.selectedProfileID else { return }
+                    Task { await model.subscribe(id) }
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(model.selectedProfileID.map { !model.state(for: $0).isConnected } ?? true)
+            }
             CommandGroup(after: .sidebar) {
                 Button(layout.wrappedValue.sidebar.isCollapsed ? "Show Connections" : "Hide Connections") {
                     layout.sidebar.wrappedValue.toggle()

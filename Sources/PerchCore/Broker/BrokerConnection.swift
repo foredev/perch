@@ -126,6 +126,7 @@ public actor BrokerConnection {
             record(.connected(sessionPresent: sessionPresent))
             transition(to: .connected(sessionPresent: sessionPresent))
             installCloseListener(for: client)
+            await applyProfileSubscriptions()
         } catch {
             // mqtt-nio traps if a client is deallocated without an explicit shutdown, so a
             // failed client must be torn down here rather than left for deinit.
@@ -188,6 +189,24 @@ public actor BrokerConnection {
             retain: publish.retain
         )
         record(.published(topic: publish.topic, bytes: publish.payload.count))
+    }
+
+    /// Re-applies the profile's subscriptions after every successful connect.
+    ///
+    /// Without this a reconnected connection looks healthy in the UI and delivers nothing,
+    /// which is worse than showing an error: the broker restart is invisible and the user
+    /// waits for messages that will never arrive.
+    private func applyProfileSubscriptions() async {
+        let active = profile.subscriptions.filter { !$0.isMuted && !$0.filter.isEmpty }
+        guard !active.isEmpty else { return }
+        do {
+            try await subscribe(active)
+        } catch {
+            record(.subscribeRejected(
+                filter: active.map(\.filter).joined(separator: ", "),
+                reason: description(of: error)
+            ))
+        }
     }
 
     // MARK: - Network changes

@@ -2,6 +2,12 @@ import Foundation
 import Testing
 @testable import PerchCore
 
+/// Keeps NWPathMonitor out of the integration tests.
+private struct NoNetworkMonitor: NetworkPathMonitoring {
+    func start(onChange: @escaping @Sendable (Bool) -> Void) {}
+    func stop() {}
+}
+
 /// Requires Docker. Skipped entirely when it is unavailable.
 @Suite(.serialized, .enabled(if: MosquittoContainer.isDockerAvailable, "Docker is not available"))
 final class BrokerIntegrationTests {
@@ -16,7 +22,11 @@ final class BrokerIntegrationTests {
         broker.stop()
     }
 
-    private func profile(name: String, version: MQTTVersion = .v3_1_1) -> BrokerProfile {
+    private func profile(
+        name: String,
+        version: MQTTVersion = .v3_1_1,
+        subscriptions: [Subscription] = []
+    ) -> BrokerProfile {
         BrokerProfile(
             name: name,
             transport: .tcp,
@@ -24,8 +34,13 @@ final class BrokerIntegrationTests {
             port: broker.port,
             version: version,
             keepAlive: 10,
-            connectTimeout: 5
+            connectTimeout: 5,
+            subscriptions: subscriptions
         )
+    }
+
+    private func subscribedEvents(_ connection: BrokerConnection) async -> [ConnectionEvent] {
+        await connection.eventLog.events.filter { if case .subscribed = $0.kind { true } else { false } }
     }
 
     private func connection(_ profile: BrokerProfile) -> BrokerConnection {
@@ -124,6 +139,91 @@ final class BrokerIntegrationTests {
         // The loss must be visible, not silently papered over.
         #expect(events.contains { if case .disconnected = $0.kind { true } else { false } })
         #expect(events.filter { $0.kind == .connecting }.count >= 2)
+    }
+
+    @Test func profileSubscriptionsAreAppliedOnConnectWithoutBeingAskedTwice() async throws {
+        let connection = connection(profile(
+            name: "auto-subscribe",
+            subscriptions: [Subscription(filter: "fore/tele/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await connection.disconnect() } }
+
+        await connection.connect()
+
+        #expect(await subscribedEvents(connection).count == 1)
+    }
+
+    @Test func mutedSubscriptionsAreNotSentToTheBroker() async throws {
+        let connection = connection(profile(
+            name: "muted",
+            subscriptions: [Subscription(filter: "fore/quiet/#", qos: .atMostOnce, isMuted: true)]
+        ))
+        defer { Task { await connection.disconnect() } }
+
+        await connection.connect()
+
+        // Muted means hidden from the stream, and there is nothing to hide if never subscribed.
+        #expect(await subscribedEvents(connection).isEmpty)
+    }
+
+    @Test func subscriptionsAreReestablishedAfterAReconnect() async throws {
+        let connection = connection(profile(
+            name: "resubscribe",
+            subscriptions: [Subscription(filter: "fore/tele/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await connection.disconnect() } }
+        await connection.setAutoReconnect(true)
+        await connection.connect()
+        #expect(await subscribedEvents(connection).count == 1)
+
+        try broker.restart()
+
+        // A connection that comes back without its subscriptions is silently useless:
+        // it looks healthy in the UI and delivers nothing.
+        var resubscribed = false
+        for _ in 0..<60 {
+            if await subscribedEvents(connection).count >= 2 { resubscribed = true; break }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        #expect(resubscribed, "subscriptions were not re-established after reconnecting")
+    }
+
+    @Test func connectingThroughTheAppModelSubscribesExactlyOnce() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PerchTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let model = await AppModel(
+            profileStore: ProfileStore(directory: directory),
+            secrets: secrets,
+            networkMonitor: NoNetworkMonitor()
+        )
+        let profile = profile(
+            name: "via model",
+            subscriptions: [Subscription(filter: "fore/tele/#", qos: .atLeastOnce)]
+        )
+        try await model.save(profile, password: nil)
+
+        await model.toggleConnection(profile.id)
+
+        // Events reach the model asynchronously, so wait for the first one and then keep
+        // waiting: reading immediately would miss a duplicate rather than prove absence.
+        func subscribedCount() async -> Int {
+            await model.events(for: profile.id)
+                .filter { if case .subscribed = $0.kind { true } else { false } }
+                .count
+        }
+        for _ in 0..<40 where await subscribedCount() == 0 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .milliseconds(700))
+
+        // connect() applies the profile's subscriptions, so the model must not ask again:
+        // a duplicate is harmless to the broker but makes the event log lie about what
+        // happened.
+        #expect(await subscribedCount() == 1)
+        await model.disconnect(profile.id)
     }
 
     @Test func disconnectIsNotMistakenForADrop() async throws {
