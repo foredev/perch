@@ -9,8 +9,14 @@ import Foundation
 // background is removed by flooding inwards from the border: only white connected to the
 // outside goes.
 //
-// Usage: swift scripts/icon/compose-icon.swift <source.png> <output.png> [size] [plate]
-//   plate: dark (default) | light | none
+// Usage: swift scripts/icon/compose-icon.swift <source.png> <output.png> [size] [plate] [flip]
+//   plate: dark (default) | light | none | mask (diagnostic: shows what was removed)
+//   flip:  flip (mirror horizontally) | asis (default)
+//   halo:  halo (pale outline behind the fish) | plain (default)
+//
+// The halo exists because the artwork's outlines are dark teal and the water plate is
+// dark blue-teal: on the dark plate the dorsal fin's crest vanished into the background
+// and read as though the fin had been cut off flat.
 
 let arguments = CommandLine.arguments
 guard arguments.count > 2 else {
@@ -21,6 +27,8 @@ let sourcePath = arguments[1]
 let outputPath = arguments[2]
 let size = arguments.count > 3 ? Int(arguments[3]) ?? 1024 : 1024
 let plateStyle = arguments.count > 4 ? arguments[4] : "dark"
+let mirrored = arguments.count > 5 ? arguments[5] == "flip" : false
+let wantsHalo = arguments.count > 6 ? arguments[6] == "halo" : false
 
 let side = 1024
 let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -100,7 +108,12 @@ for pixel in 0..<(width * height) where removed[pixel] {
 }
 
 // Anti-aliased edge pixels sit between white and paint, so they survive the flood and
-// leave a pale halo. Fade any light pixel that touches a removed one.
+// leave a pale halo. Fade the ones that are nearly white.
+//
+// The threshold has to stay very high: at 0.72 this ate the pale gold highlights along
+// the dorsal fin, which are the fin's own colour rather than background bleed, and the
+// spike tips came out shaved flat.
+let haloLuminance = 0.90
 var faded = pixels
 for pixel in 0..<(width * height) where !removed[pixel] {
     let x = pixel % width
@@ -115,13 +128,39 @@ for pixel in 0..<(width * height) where !removed[pixel] {
     guard touchesBackground else { continue }
     let index = pixel * 4
     let luminance = (Double(pixels[index]) * 0.299 + Double(pixels[index + 1]) * 0.587 + Double(pixels[index + 2]) * 0.114) / 255
-    if luminance > 0.72 {
+    if luminance > haloLuminance {
         // Proportional, so a nearly-white edge pixel goes nearly transparent.
-        let alpha = max(0, min(1, (0.95 - luminance) / 0.23))
+        let alpha = max(0, min(1, (1.0 - luminance) / (1.0 - haloLuminance)))
         faded[index + 3] = UInt8(Double(pixels[index + 3]) * alpha)
     }
 }
 pixels = faded
+
+// Diagnostic: white is kept, black is removed. Reading this is how the dorsal fin's
+// missing crest was traced to the background flood rather than to the crop.
+if plateStyle == "mask" {
+    var mask = [UInt8](repeating: 0, count: width * height * 4)
+    for pixel in 0..<(width * height) {
+        let alpha = pixels[pixel * 4 + 3]
+        mask[pixel * 4] = alpha
+        mask[pixel * 4 + 1] = alpha
+        mask[pixel * 4 + 2] = alpha
+        mask[pixel * 4 + 3] = 255
+    }
+    let maskImage = mask.withUnsafeMutableBytes { buffer -> CGImage in
+        CGContext(
+            data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: rgb,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!.makeImage()!
+    }
+    let url = URL(fileURLWithPath: outputPath)
+    let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, maskImage, nil)
+    CGImageDestinationFinalize(destination)
+    print("wrote alpha mask to \(outputPath)")
+    exit(0)
+}
 
 // MARK: - Find what is left, so the fish can be centred rather than the canvas
 
@@ -192,7 +231,90 @@ let origin = CGPoint(
 )
 
 canvas.interpolationQuality = .high
-canvas.draw(cropped, in: CGRect(origin: origin, size: drawn))
+
+/// Builds a pale silhouette, grown outwards from the artwork's alpha, to sit behind the
+/// fish so its dark outlines separate from a dark plate.
+func haloImage(radius: Int) -> CGImage {
+    var alpha = [UInt8](repeating: 0, count: width * height)
+    for pixel in 0..<(width * height) {
+        alpha[pixel] = pixels[pixel * 4 + 3]
+    }
+
+    // Separable maximum filter: horizontal pass then vertical, which is the cheap way to
+    // dilate and plenty for a soft edge.
+    var horizontal = alpha
+    for y in 0..<height {
+        for x in 0..<width {
+            var maximum: UInt8 = 0
+            for offset in -radius...radius {
+                let sx = x + offset
+                guard sx >= 0, sx < width else { continue }
+                maximum = max(maximum, alpha[y * width + sx])
+            }
+            horizontal[y * width + x] = maximum
+        }
+    }
+    var dilated = horizontal
+    for x in 0..<width {
+        for y in 0..<height {
+            var maximum: UInt8 = 0
+            for offset in -radius...radius {
+                let sy = y + offset
+                guard sy >= 0, sy < height else { continue }
+                maximum = max(maximum, horizontal[sy * width + x])
+            }
+            dilated[y * width + x] = maximum
+        }
+    }
+
+    var halo = [UInt8](repeating: 0, count: width * height * 4)
+    for pixel in 0..<(width * height) {
+        let coverage = Double(dilated[pixel]) / 255 * 0.92
+        halo[pixel * 4] = UInt8(246 * coverage)
+        halo[pixel * 4 + 1] = UInt8(242 * coverage)
+        halo[pixel * 4 + 2] = UInt8(230 * coverage)
+        halo[pixel * 4 + 3] = UInt8(255 * coverage)
+    }
+    return halo.withUnsafeMutableBytes { buffer -> CGImage in
+        CGContext(
+            data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: rgb,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!.makeImage()!
+    }
+}
+
+func place(_ image: CGImage, in rect: CGRect) {
+    if mirrored {
+        canvas.saveGState()
+        canvas.translateBy(x: rect.origin.x * 2 + rect.width, y: 0)
+        canvas.scaleBy(x: -1, y: 1)
+        canvas.draw(image, in: rect)
+        canvas.restoreGState()
+    } else {
+        canvas.draw(image, in: rect)
+    }
+}
+
+if wantsHalo {
+    // Cropped to the same bounds as the artwork so the two line up exactly.
+    let grown = haloImage(radius: 9).cropping(to: CGRect(
+        x: CGFloat(minX), y: CGFloat(height - 1 - maxY),
+        width: CGFloat(maxX - minX + 1), height: CGFloat(maxY - minY + 1)
+    ))!
+    place(grown, in: CGRect(origin: origin, size: drawn))
+}
+
+if mirrored {
+    // Mirror about the fish's own centre, so it swims the other way without moving.
+    canvas.saveGState()
+    canvas.translateBy(x: origin.x * 2 + drawn.width, y: 0)
+    canvas.scaleBy(x: -1, y: 1)
+    canvas.draw(cropped, in: CGRect(origin: origin, size: drawn))
+    canvas.restoreGState()
+} else {
+    canvas.draw(cropped, in: CGRect(origin: origin, size: drawn))
+}
 
 // MARK: - Write it out
 
@@ -214,4 +336,4 @@ let url = URL(fileURLWithPath: outputPath)
 guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { exit(1) }
 CGImageDestinationAddImage(destination, finalImage, nil)
 CGImageDestinationFinalize(destination)
-print("wrote \(outputPath) at \(size)px (artwork \(cropped.width)x\(cropped.height), plate \(plateStyle))")
+print("wrote \(outputPath) at \(size)px (artwork \(cropped.width)x\(cropped.height), plate \(plateStyle)\(mirrored ? ", flipped" : "")\(wantsHalo ? ", halo" : ""))")

@@ -27,10 +27,16 @@ packs the `.icns` from one of two sources:
 | `faceted` (default) | the artwork in `Resources/icon-source/perch-faceted.png` |
 | `drawn` | the Core Graphics drawing in `scripts/icon/make-icon.swift` |
 
-`PERCH_ICON_PLATE=light` swaps the deep-water plate for a pale one. The artwork arrives
-on a white background, which is removed by flooding inwards from the border rather than
-keying out white — the fish uses white as an internal stroke too, and keying would punch
-holes in it.
+Options: `PERCH_ICON_PLATE=light` swaps the deep-water plate for a pale one,
+`PERCH_ICON_FLIP=asis` stops the fish being mirrored, `PERCH_ICON_HALO=plain` drops the
+pale outline.
+
+Two details worth knowing if you change the artwork. Its white background is removed by
+flooding inwards from the border rather than by keying out white pixels — the fish uses
+white as an internal stroke too, and keying punches holes in it. And the pale halo is
+not decoration: the artwork's outlines are dark teal, so on the dark plate the dorsal
+fin's crest disappeared into the background and read as though the fin had been cut off
+flat.
 
 ## Requirements
 
