@@ -13,6 +13,9 @@ run: ## Build and run Perch from the terminal (no bundle)
 app: ## Build dist/Perch.app, ad-hoc signed
 	./scripts/build-app.sh
 
+bench: ## Run the throughput guards in release and print the figures
+	swift test -c release --filter ThroughputTests 2>&1 | grep -E 'ingest:|bounded:|explosion:|concurrent:|with drain:'
+
 bundle-test: ## Build the .app and verify the bundle launches
 	./Tests/scripts/test-build-app.sh
 

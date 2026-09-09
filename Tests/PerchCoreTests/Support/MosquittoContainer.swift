@@ -75,6 +75,13 @@ final class MosquittoContainer {
         _ = Self.run("/usr/bin/env", arguments)
     }
 
+    /// Publishes many messages in one client session with mosquitto_pub -l, which reads a
+    /// message per line. One process per message would dominate the measurement.
+    func publishMany(topic: String, count: Int, payload: String, qos: Int = 1) {
+        let script = "seq 1 \(count) | sed 's/^/\(payload) /' | mosquitto_pub -t \(topic) -q \(qos) -l"
+        _ = Self.run("/usr/bin/env", ["docker", "exec", name, "sh", "-c", script])
+    }
+
     /// Publishes raw bytes, for checking that binary payloads survive intact.
     func publishHex(topic: String, hex: String) {
         _ = Self.run("/usr/bin/env", [

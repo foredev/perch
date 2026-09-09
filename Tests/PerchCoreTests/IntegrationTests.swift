@@ -320,6 +320,39 @@ final class BrokerIntegrationTests {
         #expect(arrived, "no messages after reconnecting")
     }
 
+    @Test func tenThousandRealMessagesArriveWithoutInternalLoss() async throws {
+        let connection = connection(profile(
+            name: "throughput",
+            subscriptions: [Subscription(filter: "load/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await connection.disconnect() } }
+        await connection.connect()
+        let store = await connection.store
+
+        let start = ContinuousClock.now
+        broker.publishMany(topic: "load/stream", count: 10_000, payload: "msg")
+
+        // Wait for the count to stop rising rather than for a fixed delay.
+        var previous = -1
+        var stable = 0
+        while stable < 6 {
+            try await Task.sleep(for: .milliseconds(200))
+            let current = store.statistics.messageCount
+            if current == previous { stable += 1 } else { stable = 0 }
+            previous = current
+        }
+        let seconds = Double((ContinuousClock.now - start) / .seconds(1))
+
+        let statistics = store.statistics
+        print(String(format: "broker: received %d of 10 000 in %.2f s, dropped %d",
+                     statistics.messageCount, seconds, statistics.droppedCount))
+        // Perch's own ring is far larger than the load, so nothing should be dropped
+        // inside Perch. Broker-side delivery is the broker's business.
+        #expect(statistics.droppedCount == 0)
+        #expect(statistics.messageCount == 10_000)
+        #expect(store.tree.node(at: ["load", "stream"])?.messageCount == 10_000)
+    }
+
     @Test func disconnectIsNotMistakenForADrop() async throws {
         let connection = connection(profile(name: "graceful"))
         await connection.setAutoReconnect(true)

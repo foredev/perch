@@ -6,11 +6,13 @@ firehose pointed at it.
 
 ## Status
 
-Milestones 1–2 of 8 complete. Perch connects to real brokers over TCP and TLS
-speaking MQTT 3.1.1 and 5, applies a profile's subscriptions, publishes, logs
-every lifecycle event with its real reason, and reconnects on its own after a
-broker restart or a network change. Message display arrives in Milestone 3 — the
-detail pane currently shows the connection event log. See
+Milestones 1–3 of 8 complete. Perch connects to real brokers over TCP and TLS
+speaking MQTT 3.1.1 and 5, applies a profile's subscriptions, publishes,
+reconnects on its own after a broker restart or network change, and absorbs
+messages into a bounded ring buffer and topic tree with per-topic counts and
+rates. The stream, detail pane and tree views arrive in Milestones 4–5; today the
+detail pane shows the connection event log and the sidebar shows live message
+counts and rates. See
 [`docs/plans/2026-09-09-perch-design.md`](docs/plans/2026-09-09-perch-design.md)
 for the full design and
 [`docs/plans/2026-09-09-perch-milestone-1.md`](docs/plans/2026-09-09-perch-milestone-1.md)
@@ -25,6 +27,7 @@ for the current plan.
 
 ```bash
 make test          # run the test suite
+make bench         # throughput guards, release build, prints the figures
 make run           # run from the terminal, unbundled
 make app           # build dist/Perch.app (ad-hoc signed)
 make bundle-test   # build the bundle and verify it launches
@@ -51,6 +54,24 @@ step.
 Logic lives in `PerchCore` so behaviour is verifiable from the terminal without
 driving the GUI. Pane collapse/restore, for instance, is plain testable model
 code rather than view state.
+
+## Measured throughput
+
+`make bench` on an M-series Mac, release build:
+
+| Guard | Result |
+|---|---|
+| Synthetic ingest, single producer | ~875 000 msg/s |
+| Synthetic ingest, 8 concurrent producers | ~725 000 msg/s |
+| 100 000 messages with the UI coalescer running | ~835 000 msg/s, **5** UI flushes |
+| 10 000 messages through a real Mosquitto | all received, 0 dropped inside Perch |
+| 50 000 distinct topics | bounded at the node cap |
+| 200 000 messages into a 10 000 ring | memory bounded, drops counted |
+
+The third row is the design thesis in one line: ingest cost does not scale with UI
+updates. The guards assert a floor well below these figures so they do not fail on
+a busy machine, but they will catch a change that makes ingest an order of
+magnitude slower.
 
 ## Where your data lives
 

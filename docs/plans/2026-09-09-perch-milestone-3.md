@@ -187,3 +187,41 @@ figures so a regression is legible.
 - No allocation of a `String` per message on the hot path
 - Sidebar shows a live message count and rate in the running app
 - `swift test` green with and without Docker
+
+
+---
+
+## Outcome
+
+Complete. 187 tests green with and without Docker.
+
+Measured on an M-series Mac, release build:
+
+| Guard | Result |
+|---|---|
+| Synthetic ingest, single producer | 874 624 msg/s |
+| Synthetic ingest, 8 concurrent producers | 725 220 msg/s |
+| 100 000 messages with the coalescer running | 834 781 msg/s, 5 flushes |
+| 10 000 messages through real Mosquitto | 10 000 received, 0 dropped in Perch |
+| 50 000 distinct topics, cap 20 000 | 20 000 nodes, capped flag set, 0.042 s |
+| 200 000 messages into a 10 000 ring | 10 000 held, 190 000 counted as dropped |
+
+The "5 flushes for 100 000 messages" line is the design thesis holding: ingest cost
+does not scale with UI updates.
+
+Two things the tests corrected rather than confirmed:
+
+**Rate reads needed an explicit evaluation time.** `TopicTree` computed rates against
+`Date()` internally, which made them untestable and snapshots irreproducible. With
+`asOf:` exposed, one of my own assertions turned out to be wrong: one second of
+100/s traffic read through a two-second window is ~40/s, not ~100/s.
+
+**Locale.** The traffic-summary tests asserted a comma as the grouping separator; this
+machine's locale groups with a non-breaking space. The formatting was right and the
+test was wrong — it now compares digits, not separators.
+
+Verification was done headlessly: the display was locked partway through, so the
+sidebar's traffic line was moved into `PerchCore` as `TrafficSummary` and tested
+there rather than by screenshot. What remains unverified visually is only that the
+line renders in the row — the wording, rounding, pluralisation, dropped-message and
+capped-tree cases are all covered by tests.
