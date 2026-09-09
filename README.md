@@ -78,5 +78,7 @@ divider past half a pane's minimum width snaps it shut.
 test uses a dedicated `dev.fore.Perch.tests` service name, cleans up after
 itself, and degrades to a known issue where no Keychain is available.
 
-From Milestone 2 there will also be integration tests against a real
-`eclipse-mosquitto` container; they skip automatically when Docker is absent.
+Integration tests run against a real `eclipse-mosquitto:2` container: connect,
+subscribe with granted QoS, publish, MQTT 5, and recovery after a broker
+restart. They skip automatically when Docker is absent, and
+`PERCH_SKIP_DOCKER_TESTS=1 swift test` skips them deliberately.
