@@ -8,6 +8,8 @@ public struct SavedPublish: Codable, Sendable, Identifiable, Equatable {
     public var payload: Data
     public var qos: QoS
     public var retain: Bool
+    /// MQTT 5 properties to send with it. Ignored on a 3.1.1 connection.
+    public var properties: MessageProperties
 
     public init(
         id: UUID = UUID(),
@@ -15,7 +17,8 @@ public struct SavedPublish: Codable, Sendable, Identifiable, Equatable {
         topic: String,
         payload: Data,
         qos: QoS = .atMostOnce,
-        retain: Bool = false
+        retain: Bool = false,
+        properties: MessageProperties = MessageProperties()
     ) {
         self.id = id
         self.name = name
@@ -23,5 +26,6 @@ public struct SavedPublish: Codable, Sendable, Identifiable, Equatable {
         self.payload = payload
         self.qos = qos
         self.retain = retain
+        self.properties = properties
     }
 }

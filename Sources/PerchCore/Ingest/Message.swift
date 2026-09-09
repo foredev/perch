@@ -14,10 +14,23 @@ public struct TopicID: Hashable, Sendable, Comparable {
     }
 }
 
+/// One MQTT 5 user property. A named type rather than a tuple so properties can be
+/// persisted with a saved message.
+public struct UserProperty: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { "\(name)=\(value)" }
+    public var name: String
+    public var value: String
+
+    public init(name: String, value: String) {
+        self.name = name
+        self.value = value
+    }
+}
+
 /// MQTT 5 metadata attached to a message. Empty for MQTT 3.1.1, which has none.
-public struct MessageProperties: Sendable, Equatable {
+public struct MessageProperties: Codable, Sendable, Equatable {
     /// Name/value pairs from the publisher. Duplicate names are legal and order matters.
-    public var userProperties: [(name: String, value: String)] = []
+    public var userProperties: [UserProperty] = []
     public var contentType: String?
     public var responseTopic: String?
     public var correlationData: Data?
@@ -30,23 +43,18 @@ public struct MessageProperties: Sendable, Equatable {
 
     /// Standard properties first, then user properties: the former are fewer and better
     /// known, so they belong at the top of the detail pane.
-    public var displayPairs: [(name: String, value: String)] {
-        var pairs: [(name: String, value: String)] = []
-        if let contentType { pairs.append((name: "Content type", value: contentType)) }
-        if let responseTopic { pairs.append((name: "Response topic", value: responseTopic)) }
+    public var displayPairs: [UserProperty] {
+        var pairs: [UserProperty] = []
+        if let contentType { pairs.append(UserProperty(name: "Content type", value: contentType)) }
+        if let responseTopic { pairs.append(UserProperty(name: "Response topic", value: responseTopic)) }
         if let correlationData {
-            pairs.append((name: "Correlation data", value: correlationData.map { String(format: "%02x", $0) }.joined()))
+            pairs.append(UserProperty(
+                name: "Correlation data",
+                value: correlationData.map { String(format: "%02x", $0) }.joined()
+            ))
         }
         pairs.append(contentsOf: userProperties)
         return pairs
-    }
-
-    public static func == (lhs: MessageProperties, rhs: MessageProperties) -> Bool {
-        lhs.userProperties.map(\.name) == rhs.userProperties.map(\.name)
-            && lhs.userProperties.map(\.value) == rhs.userProperties.map(\.value)
-            && lhs.contentType == rhs.contentType
-            && lhs.responseTopic == rhs.responseTopic
-            && lhs.correlationData == rhs.correlationData
     }
 }
 

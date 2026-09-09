@@ -383,7 +383,7 @@ extension MessageProperties {
             case var .correlationData(buffer):
                 correlationData = buffer.readData(length: buffer.readableBytes)
             case let .userProperty(name, value):
-                userProperties.append((name: name, value: value))
+                userProperties.append(UserProperty(name: name, value: value))
             default:
                 // The rest are protocol mechanics (topic alias, subscription identifier)
                 // that say nothing about the message itself.

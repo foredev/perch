@@ -21,9 +21,9 @@ import Testing
     @Test func userPropertiesKeepTheirOrderAndAllowDuplicateNames() {
         var properties = MessageProperties()
         properties.userProperties = [
-            (name: "trace", value: "abc"),
-            (name: "tag", value: "one"),
-            (name: "tag", value: "two"),
+            UserProperty(name: "trace", value: "abc"),
+            UserProperty(name: "tag", value: "one"),
+            UserProperty(name: "tag", value: "two"),
         ]
 
         // Duplicate names are legal in MQTT 5 and their order is significant.
@@ -48,7 +48,7 @@ import Testing
     @Test func displayPairsListUserPropertiesLast() {
         var properties = MessageProperties()
         properties.contentType = "text/plain"
-        properties.userProperties = [(name: "trace", value: "abc")]
+        properties.userProperties = [UserProperty(name: "trace", value: "abc")]
 
         // Standard properties first: they are fewer and better known.
         #expect(properties.displayPairs.first?.name == "Content type")
