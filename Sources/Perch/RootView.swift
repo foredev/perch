@@ -3,7 +3,6 @@ import SwiftUI
 
 struct RootView: View {
     @Binding var layout: LayoutState
-    @SceneStorage("layout") private var storedLayout: String = ""
     /// Width the tree pane had when the current divider drag began.
     @State private var dragStartWidth: Double?
 
@@ -53,8 +52,6 @@ struct RootView: View {
                 .help("Show or hide the topic tree (⌘2)")
             }
         }
-        .onAppear(perform: restoreLayout)
-        .onChange(of: layout) { _, new in storedLayout = new.storedValue }
     }
 
     private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
@@ -65,37 +62,31 @@ struct RootView: View {
             }
         )
     }
-
-    /// A layout written by an older build may no longer decode; defaults are fine then.
-    private func restoreLayout() {
-        guard !storedLayout.isEmpty, let restored = try? LayoutState(storedValue: storedLayout) else { return }
-        layout = restored
-    }
 }
 
-/// Draggable divider with a wider invisible hit area than its visible hairline.
+/// Draggable divider. The whole 6pt strip is the hit target, with a hairline drawn
+/// inside it, so the pointer does not have to find a 1pt line.
 struct PaneDivider: View {
     let onChanged: (Double) -> Void
     let onEnded: () -> Void
 
     var body: some View {
-        Rectangle()
-            .fill(.separator)
-            .frame(width: 1)
-            .overlay {
-                Rectangle()
-                    .fill(.clear)
-                    .frame(width: 9)
-                    .contentShape(Rectangle())
-                    .onHover { inside in
-                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-                    }
-                    .gesture(
-                        DragGesture(minimumDistance: 1)
-                            .onChanged { onChanged($0.translation.width) }
-                            .onEnded { _ in onEnded() }
-                    )
-            }
+        ZStack {
+            Color.clear
+            Rectangle().fill(.separator).frame(width: 1)
+        }
+        .frame(width: 6)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+        }
+        // Global coordinate space: the divider moves as it is dragged, so a translation
+        // measured in its own space would shrink every frame.
+        .gesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { onChanged($0.location.x - $0.startLocation.x) }
+                .onEnded { _ in onEnded() }
+        )
     }
 }
 

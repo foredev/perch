@@ -163,3 +163,27 @@ import Testing
         #expect(pane.currentWidth == 328)
     }
 }
+
+@Suite struct LayoutRestoreTests {
+    @Test func restoringAnEmptyValueGivesDefaults() {
+        // First launch: nothing stored yet.
+        #expect(LayoutState.restore(from: "") == LayoutState())
+    }
+
+    @Test func restoringGarbageGivesDefaults() {
+        // A value written by an older build must not prevent the window opening.
+        #expect(LayoutState.restore(from: "{ not json") == LayoutState())
+    }
+
+    @Test func restoringARealValueRoundTrips() {
+        var layout = LayoutState()
+        layout.topicTree.collapse()
+        layout.sidebar.resize(to: 300)
+
+        let restored = LayoutState.restore(from: layout.storedValue)
+
+        #expect(restored == layout)
+        #expect(restored.topicTree.isCollapsed)
+        #expect(restored.sidebar.currentWidth == 300)
+    }
+}

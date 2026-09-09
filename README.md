@@ -55,7 +55,7 @@ code rather than view state.
 |---|---|
 | Broker profiles | `~/Library/Application Support/Perch/profiles.json` |
 | Passwords, key passphrases | macOS Keychain, service `dev.fore.Perch` |
-| Window layout | Per-window scene storage |
+| Window layout | `UserDefaults` under `dev.fore.Perch`, key `layout.v1` |
 
 `profiles.json` is pretty-printed, key-sorted and **contains no secrets**, so it
 is safe to read, diff and share. A test enforces this by writing a profile with a

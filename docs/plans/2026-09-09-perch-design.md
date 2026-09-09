@@ -146,10 +146,17 @@ State is one of `disconnected / connecting / connected / reconnecting(in Ns) / f
 
 **Collapsible panes.** `⌘1` toggles the connections/subscriptions sidebar, `⌘2`
 the topic-tree pane. Both are drag-resizable and collapse to a 28 pt rail with a
-`▸` chevron; double-clicking a divider snaps open/closed. Widths and collapsed
-state persist per window via `@SceneStorage`. Implemented as a
-`NavigationSplitView` with bound `columnVisibility`, the tree pane as an
-`HSplitView` child.
+`▸` chevron. Widths and collapsed state persist across launches in `UserDefaults`
+(`@AppStorage`), with the stored string as the single source of truth.
+
+Implemented as a `NavigationSplitView` with bound `columnVisibility`; the detail
+column is a hand-rolled `HStack` plus draggable divider rather than `HSplitView`,
+because `HSplitView` ignores `idealWidth` and would bypass the tested pane rules.
+
+*Changed during Milestone 1:* persistence was specified as per-window
+`@SceneStorage`, but that lost the layout on relaunch — a fresh scene session
+starts with empty storage and the default was written back over the saved value.
+It is now per-app, which is also what a single-window-per-broker app implies.
 
 **Tree.** Outline of the topic namespace; each node shows latest payload preview,
 total count and EWMA rate. `⟲` marks retained. Right-click a retained topic →

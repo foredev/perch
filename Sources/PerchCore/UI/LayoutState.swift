@@ -90,4 +90,10 @@ extension LayoutState {
     public init(storedValue: String) throws {
         self = try JSONDecoder().decode(LayoutState.self, from: Data(storedValue.utf8))
     }
+
+    /// Never fails: an empty store means first launch, and an undecodable one means a
+    /// value written by an older build. Neither should stop a window from opening.
+    public static func restore(from storedValue: String) -> LayoutState {
+        (try? LayoutState(storedValue: storedValue)) ?? LayoutState()
+    }
 }
