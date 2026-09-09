@@ -167,3 +167,38 @@ and the visual check is deferred, stated as such.
 - MQTT 5 user properties visible on a v5 connection
 - `$SYS` wildcard rules correct, with tests that would fail on the naive implementation
 - `swift test` green with and without Docker
+
+
+---
+
+## Outcome
+
+Complete. 259 tests green with and without Docker.
+
+Three defects surfaced only by driving the running app against a live broker:
+
+**Numbers were being rewritten.** A payload of `{"soc":78.4}` displayed as
+`78.400000000000006`, and a 20-digit integer lost its low digits, because
+`JSONSerialization` round-trips numbers through `Double`. Replaced re-serialization
+with a scanner that copies tokens verbatim and only changes whitespace. Validity
+still comes from `JSONSerialization`, whose output is now discarded. Key order is
+preserved as a side effect, where `sortedKeys` had been reordering fields into an
+arrangement nothing published.
+
+**Short payloads floated in the middle of the detail pane.** A `ScrollView` with both
+axes centres undersized content, and `maxWidth`/`maxHeight` cannot fix it: inside a
+scroll view the proposal is unbounded, so `.infinity` resolves to the text's own
+size. The viewport dimensions now come from a `GeometryReader`.
+
+**Two pieces of copy were misleading:** an example topic filter used as the field's
+prompt read like an applied filter, and the tree placeholder said "Connect to a
+broker" to a user who was already connected.
+
+Also fixed, found while reading the new code rather than by a failing test:
+`MessageStream.detail(for:)` copied the whole ring via `snapshot()` to find one
+message, so selecting a row cost a quarter-million-element copy.
+`MessageRing.message(withID:)` now binary searches under the lock.
+
+Verified in the app: 45 rows streaming at 22/s, JSON pretty-printed with nested
+indentation and exact values, retained messages pinned, a binary payload shown as
+`00000000 00 FF 10 80 41 42`, and the topic/QoS/retained/size columns populated.

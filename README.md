@@ -6,13 +6,12 @@ firehose pointed at it.
 
 ## Status
 
-Milestones 1–3 of 8 complete. Perch connects to real brokers over TCP and TLS
+Milestones 1–4 of 8 complete. Perch connects to real brokers over TCP and TLS
 speaking MQTT 3.1.1 and 5, applies a profile's subscriptions, publishes,
-reconnects on its own after a broker restart or network change, and absorbs
+reconnects on its own after a broker restart or network change, absorbs
 messages into a bounded ring buffer and topic tree with per-topic counts and
-rates. The stream, detail pane and tree views arrive in Milestones 4–5; today the
-detail pane shows the connection event log and the sidebar shows live message
-counts and rates. See
+rates, and shows them in a filterable stream with a JSON-first payload inspector.
+The browsable topic tree arrives in Milestone 5. See
 [`docs/plans/2026-09-09-perch-design.md`](docs/plans/2026-09-09-perch-design.md)
 for the full design and
 [`docs/plans/2026-09-09-perch-milestone-1.md`](docs/plans/2026-09-09-perch-milestone-1.md)
@@ -73,6 +72,21 @@ updates. The guards assert a floor well below these figures so they do not fail 
 a busy machine, but they will catch a change that makes ingest an order of
 magnitude slower.
 
+## Reading payloads
+
+Payloads are shown as JSON when they are objects or arrays, as text otherwise, and
+as a hex dump when they are not valid UTF-8 — never as replacement characters.
+
+JSON is re-indented by a scanner that copies every token verbatim, so what you see
+is what was published: `78.4` stays `78.4` rather than becoming
+`78.400000000000006`, a 20-digit integer keeps every digit, and the publisher's key
+order is preserved. Round-tripping through `JSONSerialization` would break all
+three, which is why it is used only to decide whether the payload really is JSON.
+
+Payloads over 1 MB are truncated for display with a marker, and a truncated payload
+is never pretty-printed — formatting a fragment would claim a validity it does not
+have.
+
 ## Where your data lives
 
 | What | Where |
@@ -93,6 +107,9 @@ stored password and grepping the resulting file for it.
 | `⌘2` | Show/hide the topic tree pane |
 | `⌘K` | Connect or disconnect the selected broker |
 | `⇧⌘R` | Resubscribe |
+| `Space` | Pause or resume the stream |
+| `⌘F` | Search payloads |
+| `⌘⌫` | Clear received messages |
 
 Either pane collapses to a 28 pt rail with a chevron to reopen it. Dragging a
 divider past half a pane's minimum width snaps it shut.
