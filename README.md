@@ -126,7 +126,9 @@ future subscriber receiving the old value, not just this window.
 
 ## History and charts
 
-Select a topic in the tree and the History tab plots its numeric values: a bare
+Click a topic in the tree, then the **History** tab at the bottom of the main pane —
+or right-click the topic and choose **Chart This Topic**, which switches to it for you.
+The chart plots that topic's numeric values: a bare
 numeric payload, or a field picked out of JSON by a dotted path such as
 `nested.cells.0`. Fields are offered shallow-first, so a top-level `soc` comes
 before `cells.0`.

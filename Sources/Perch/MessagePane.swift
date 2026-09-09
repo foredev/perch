@@ -1,6 +1,23 @@
 import PerchCore
 import SwiftUI
 
+/// Which view fills the main pane. Outside MessagePane so RootView and the topic tree can
+/// drive it.
+enum MainTab: String, CaseIterable, Identifiable {
+    case messages, history, events, publish
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .messages: "Messages"
+        case .history: "History"
+        case .events: "Events"
+        case .publish: "Publish"
+        }
+    }
+}
+
 /// The main pane: filter bar, message stream, and the selected message's payload —
 /// or the event log, or the publish panel.
 ///
@@ -13,25 +30,14 @@ struct MessagePane: View {
     @Binding var filter: MessageFilter
     /// The topic selected in the tree, whose history this pane can show.
     @Binding var selectedTopic: String?
+    /// Owned by RootView so the tree's "Show History" can actually switch to it.
+    @Binding var tab: Tab
     @State private var selection: UInt64?
-    @State private var tab: Tab = .messages
 
     private static let rowLimit = 2_000
 
-    enum Tab: String, CaseIterable, Identifiable {
-        case messages, history, events, publish
+    typealias Tab = MainTab
 
-        var id: String { rawValue }
-
-        var label: String {
-            switch self {
-            case .messages: "Messages"
-            case .history: "History"
-            case .events: "Events"
-            case .publish: "Publish"
-            }
-        }
-    }
 
     private var stream: MessageStream? {
         guard let store = model.store(for: profileID) else { return nil }

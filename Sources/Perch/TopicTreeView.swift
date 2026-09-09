@@ -12,6 +12,8 @@ struct TopicTreeView: View {
     @Binding var streamFilter: MessageFilter
     /// The topic whose history the main pane shows. The tree is too narrow for a chart.
     @Binding var selectedTopic: String?
+    /// Which view the main pane is showing, so "Show History" can actually show it.
+    @Binding var mainTab: MainTab
     @State private var expanded: Set<String> = []
     @State private var selection: String?
     @State private var search = ""
@@ -125,9 +127,12 @@ struct TopicTreeView: View {
         Button("Filter Stream to This Subtree") {
             streamFilter.topicFilter = row.path + "/#"
         }
-        Button("Show History") {
+        Button("Chart This Topic") {
             selectedTopic = row.path
             streamFilter.topicFilter = row.path
+            // Setting the topic without switching the pane left the user looking at the
+            // stream, wondering what the menu item had done.
+            mainTab = .history
         }
         if row.isRetained {
             Divider()

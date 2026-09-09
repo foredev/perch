@@ -9,6 +9,8 @@ struct RootView: View {
     @State private var streamFilter = MessageFilter()
     /// Shared so the main pane can show the selected topic's history.
     @State private var selectedTopic: String?
+    /// Shared so the topic tree can switch the main pane to the chart.
+    @State private var mainTab: MainTab = .messages
     /// Width the tree pane had when the current divider drag began.
     @State private var dragStartWidth: Double?
 
@@ -32,7 +34,8 @@ struct RootView: View {
                                 model: model,
                                 profileID: id,
                                 streamFilter: $streamFilter,
-                                selectedTopic: $selectedTopic
+                                selectedTopic: $selectedTopic,
+                                mainTab: $mainTab
                             )
                                 .id(id)
                         } else {
@@ -60,7 +63,8 @@ struct RootView: View {
                         model: model,
                         profileID: id,
                         filter: $streamFilter,
-                        selectedTopic: $selectedTopic
+                        selectedTopic: $selectedTopic,
+                        tab: $mainTab
                     )
                         .id(id)
                         .frame(minWidth: 360, maxWidth: .infinity)
