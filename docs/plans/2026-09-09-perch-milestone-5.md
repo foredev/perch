@@ -129,3 +129,35 @@ cleared through the UI with the broker confirming it is gone.
 - Clearing a retained value verified gone by an independent client
 - Selecting a node filters the stream to that topic
 - `swift test` green with and without Docker
+
+
+---
+
+## Outcome
+
+Complete. 291 tests green — 285 without Docker, 291 with it.
+
+One MQTT detail corrected an assumption in the plan. A broker forwarding a live
+publish to an *existing* subscriber strips the retain flag (3.1.1 §3.3.1.3), so the
+zero-byte message that clears a retained value arrives looking like an ordinary
+empty publish and cannot clear the tree's marker on its own. The integration test
+failed on exactly that. `TopicTree.clearRetainedFlag(topic:)` now updates the marker
+when Perch is the one clearing — it knows better than the flag on the wire.
+
+Selecting a tree node narrows the stream, which exposed an ambiguity worth fixing:
+a bare row count cannot distinguish "4 of 4 received" from "4 of 60 000 held". The
+filter bar now reports scope, including the case where the row cap rather than the
+filter is what limits the view.
+
+Verified live against Mosquitto: `fore` 207 → `tele` 207 → `unit-7` 203 with
+per-node rates (6.1/s, 6.0/s), counts accumulating correctly (203 + 3 + 1 = 207),
+`mode` pinned as retained with its value `charging` shown inline, latest values on
+every leaf, and selecting `fore/tele/unit-7/status` narrowing the stream to one row
+with "1 of 207" reported.
+
+Not verified interactively: the context menu's own click path. Its behaviour —
+clearing a retained value — is covered by three integration tests including an
+independent client confirming the value is gone from the broker. Two attempts to
+drive the menu by synthesised right-click missed, the second because the window had
+moved to another display; chasing coordinates further was not worth the effort when
+the underlying path is already proved.

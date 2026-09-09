@@ -6,12 +6,13 @@ firehose pointed at it.
 
 ## Status
 
-Milestones 1–4 of 8 complete. Perch connects to real brokers over TCP and TLS
+Milestones 1–5 of 8 complete. Perch connects to real brokers over TCP and TLS
 speaking MQTT 3.1.1 and 5, applies a profile's subscriptions, publishes,
 reconnects on its own after a broker restart or network change, absorbs
 messages into a bounded ring buffer and topic tree with per-topic counts and
-rates, and shows them in a filterable stream with a JSON-first payload inspector.
-The browsable topic tree arrives in Milestone 5. See
+rates, and shows them in a filterable stream with a JSON-first payload inspector and a
+browsable topic tree with per-node counts, rates and retained values. Publishing
+from the UI and per-topic charts arrive in Milestones 6–7. See
 [`docs/plans/2026-09-09-perch-design.md`](docs/plans/2026-09-09-perch-design.md)
 for the full design and
 [`docs/plans/2026-09-09-perch-milestone-1.md`](docs/plans/2026-09-09-perch-milestone-1.md)
@@ -71,6 +72,22 @@ The third row is the design thesis in one line: ingest cost does not scale with 
 updates. The guards assert a floor well below these figures so they do not fail on
 a busy machine, but they will catch a change that makes ingest an order of
 magnitude slower.
+
+## Browsing topics
+
+The tree pane shows the topic namespace one level at a time, with each node's
+cumulative message count, rate, retained marker and latest value. Counts
+accumulate upward, so a parent shows the traffic beneath it.
+
+Only rows the expansion set makes visible are built: 50 000 topics with one branch
+open costs about a thousand rows, not 50 000. Searching narrows the tree to matches
+and their ancestors, so a match keeps its context, and reveals matches inside
+collapsed branches.
+
+Right-click a node to copy its topic, narrow the stream to that topic or subtree,
+or clear a retained value. Clearing publishes a zero-byte retained message — the
+only way MQTT offers — so it is confirmed first and stated plainly: it stops every
+future subscriber receiving the old value, not just this window.
 
 ## Reading payloads
 
