@@ -30,6 +30,12 @@ public actor BrokerConnection {
     /// Set while an explicit disconnect is in progress, so the close listener does not
     /// mistake a deliberate teardown for a dropped connection.
     private var isDisconnecting = false
+    /// The password, read from the secret store at most once per profile.
+    ///
+    /// Reading it per attempt meant a Keychain prompt per attempt on an ad-hoc signed
+    /// build, so a broker that flapped produced a queue of password dialogs. Outer
+    /// optional: nil means "not looked up yet".
+    private var cachedPassword: String??
     /// Nil until the first path report, so an initial "satisfied" is not treated as a change.
     private var lastKnownPathSatisfied: Bool?
 
@@ -88,6 +94,10 @@ public actor BrokerConnection {
     }
 
     public func update(profile: BrokerProfile) {
+        // A changed account or profile must not reuse the old password.
+        if profile.username != self.profile.username || profile.id != self.profile.id {
+            cachedPassword = nil
+        }
         self.profile = profile
     }
 
@@ -104,7 +114,7 @@ public actor BrokerConnection {
 
         let configuration: MQTTClient.Configuration
         do {
-            configuration = try ClientConfiguration.make(for: profile, secrets: secrets)
+            configuration = try ClientConfiguration.make(for: profile, password: resolvePassword())
         } catch {
             fail(reason: description(of: error))
             return
@@ -258,6 +268,19 @@ public actor BrokerConnection {
         // The broker strips the retain flag when forwarding a live publish to an existing
         // subscriber, so the copy that comes back cannot clear the flag by itself.
         store.tree.clearRetainedFlag(topic: topic)
+    }
+
+    /// Reads the password once and remembers it for this connection's lifetime.
+    private func resolvePassword() -> String? {
+        if let cachedPassword { return cachedPassword }
+        // No username means no password can be useful, so do not ask for one.
+        guard profile.username != nil else {
+            cachedPassword = .some(nil)
+            return nil
+        }
+        let password = try? secrets.secret(for: SecretKey(profileID: profile.id, kind: .password))
+        cachedPassword = .some(password)
+        return password
     }
 
     // MARK: - Network changes

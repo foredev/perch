@@ -4,6 +4,71 @@ import Testing
 
 /// These need no broker: they point at a port nothing listens on and assert Perch reports
 /// the real failure and schedules a retry instead of throwing or hanging.
+/// Counts Keychain reads, because each one can cost the user a password prompt.
+final class CountingSecrets: SecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var reads = 0
+    var readCount: Int { lock.withLock { reads } }
+
+    func setSecret(_ value: String?, for key: SecretKey) throws {}
+
+    func secret(for key: SecretKey) throws -> String? {
+        lock.withLock { reads += 1 }
+        return "hunter2"
+    }
+}
+
+@Suite struct KeychainReadTests {
+    private func profile() -> BrokerProfile {
+        BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, username: "robert", connectTimeout: 0.2)
+    }
+
+    @Test func thePasswordIsReadOncePerConnectionNotOncePerAttempt() async throws {
+        let secrets = CountingSecrets()
+        let connection = BrokerConnection(
+            profile: profile(),
+            secrets: secrets,
+            backoff: BackoffPolicy(base: 0.05, factor: 1, cap: 0.05, jitterFraction: 0)
+        )
+        await connection.setAutoReconnect(true)
+
+        await connection.connect()
+        try await Task.sleep(for: .milliseconds(500))
+        await connection.disconnect()
+
+        // Several attempts happened; each Keychain read can cost a password prompt on an
+        // ad-hoc signed build, so a flapping broker must not mean a prompt per retry.
+        let attempts = await connection.eventLog.events.filter { $0.kind == .connecting }.count
+        #expect(attempts >= 2, "expected retries, saw \(attempts)")
+        #expect(secrets.readCount == 1, "read the Keychain \(secrets.readCount) times for \(attempts) attempts")
+    }
+
+    @Test func changingTheProfileForgetsTheCachedPassword() async throws {
+        let secrets = CountingSecrets()
+        var profile = profile()
+        let connection = BrokerConnection(profile: profile, secrets: secrets)
+
+        await connection.connect()
+        profile.username = "someone-else"
+        await connection.update(profile: profile)
+        await connection.connect()
+
+        // A different account needs a fresh look; caching across an edit would send the
+        // old password.
+        #expect(secrets.readCount == 2)
+    }
+
+    @Test func aProfileWithoutAUsernameNeverReadsTheKeychain() async throws {
+        let secrets = CountingSecrets()
+        let anonymous = BrokerProfile(name: "anon", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        let connection = BrokerConnection(profile: anonymous, secrets: secrets)
+
+        await connection.connect()
+
+        #expect(secrets.readCount == 0)
+    }
+}
+
 @Suite struct BrokerConnectionFailureTests {
     /// Port 1 is privileged and unused, so connections are refused immediately.
     private func deadProfile() -> BrokerProfile {

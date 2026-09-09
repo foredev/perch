@@ -67,6 +67,15 @@ public enum ClientConfiguration {
         let password = profile.username == nil
             ? nil
             : try secrets.secret(for: SecretKey(profileID: profile.id, kind: .password))
+        return try make(for: profile, password: password)
+    }
+
+    /// Builds the configuration from an already-resolved password, so a caller that
+    /// reconnects repeatedly can read the Keychain once rather than once per attempt.
+    public static func make(
+        for profile: BrokerProfile,
+        password: String?
+    ) throws -> MQTTClient.Configuration {
         var tls = try profile.tls.map { try tlsConfiguration(from: $0) }
 
         // An encrypted connection to an IP address needs both halves of the workaround:
