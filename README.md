@@ -6,9 +6,11 @@ firehose pointed at it.
 
 ## Status
 
-Milestone 1 of 8 complete — the foundation. Perch currently launches, persists
-broker profiles and stores secrets in the Keychain, but does not connect to a
-broker yet; that is Milestone 2. See
+Milestones 1–2 of 8 complete. Perch connects to real brokers over TCP and TLS
+speaking MQTT 3.1.1 and 5, applies a profile's subscriptions, publishes, logs
+every lifecycle event with its real reason, and reconnects on its own after a
+broker restart or a network change. Message display arrives in Milestone 3 — the
+detail pane currently shows the connection event log. See
 [`docs/plans/2026-09-09-perch-design.md`](docs/plans/2026-09-09-perch-design.md)
 for the full design and
 [`docs/plans/2026-09-09-perch-milestone-1.md`](docs/plans/2026-09-09-perch-milestone-1.md)
@@ -39,7 +41,7 @@ step.
 
 | Path | Purpose |
 |---|---|
-| `Sources/PerchCore` | All logic — models, persistence, secrets, layout state. No UI, no AppKit. |
+| `Sources/PerchCore` | All logic — models, connections, persistence, secrets, layout state. No UI, no AppKit. |
 | `Sources/Perch` | SwiftUI app shell. Deliberately thin. |
 | `Tests/PerchCoreTests` | Unit tests, runnable with `swift test` on a bare machine. |
 | `Tests/scripts` | Shell tests for the bundle. |
@@ -68,6 +70,8 @@ stored password and grepping the resulting file for it.
 |---|---|
 | `⌘1` | Show/hide the connections sidebar |
 | `⌘2` | Show/hide the topic tree pane |
+| `⌘K` | Connect or disconnect the selected broker |
+| `⇧⌘R` | Resubscribe |
 
 Either pane collapses to a 28 pt rail with a chevron to reopen it. Dragging a
 divider past half a pane's minimum width snaps it shut.

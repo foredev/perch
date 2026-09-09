@@ -231,3 +231,35 @@ reconnects on its own.
 - A broker restart is survived without user action, and the loss is visible in the log
 - MQTT 3.1.1 and MQTT 5 both connect, subscribe and publish against a real broker
 - No secret is ever passed into `BrokerProfile` or written to `profiles.json`
+
+
+---
+
+## Outcome
+
+Complete. 119 tests (109 unit, 10 integration), green with and without Docker.
+
+Two defects were found only by driving the running app, neither visible to the
+unit tests:
+
+**Subscriptions were not re-applied after a reconnect.** The connection came back
+and looked healthy in the UI while delivering nothing. The existing reconnect test
+only asserted that the connection recovered. Fixed in `BrokerConnection` by
+applying the profile's subscriptions after every successful connect, with an
+integration test that restarts the broker and requires a second subscribe.
+
+**Connecting was hover-only.** The play button appeared on pointer hover and so was
+absent from the accessibility tree — meaning unreachable by keyboard and invisible
+to assistive technology. Fixed by adding a toolbar button and a Connection menu
+with ⌘K; the hover affordance stays as a shortcut.
+
+Verified against a live `eclipse-mosquitto:2` container by driving the real app:
+the broker logged `perch-manual-test (p5, c1, k60)`, and the app's own event log
+read `Connected, new session` → `Subscribed to fore/tele/# (QoS 1)`; after
+`docker restart`, `Disconnected: connection closed by broker or network` →
+`Reconnecting, attempt 1, in 1.1 s` → `Connecting…` → `Connected, new session` →
+`Subscribed to fore/tele/# (QoS 1)`, with no user action.
+
+Deferred to Milestone 8 as planned: ws/wss and mTLS against a TLS-configured
+broker. The configuration mapping for both is implemented and unit-tested against
+generated certificates, but not yet exercised end-to-end.
