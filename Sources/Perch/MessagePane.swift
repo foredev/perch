@@ -1,9 +1,10 @@
 import PerchCore
 import SwiftUI
 
-/// The main pane: filter bar, message stream, and the selected message's payload.
+/// The main pane: filter bar, message stream, and the selected message's payload —
+/// or the event log, or the publish panel.
 ///
-/// Rows are rebuilt when the model's coalesced figures change — once per frame at most —
+/// Rows are rebuilt when the model's coalesced figures change, once per frame at most,
 /// never per message.
 struct MessagePane: View {
     let model: AppModel
@@ -11,85 +12,115 @@ struct MessagePane: View {
     /// Owned by RootView so the topic tree can narrow the stream.
     @Binding var filter: MessageFilter
     @State private var selection: UInt64?
-    @State private var showEvents = false
+    @State private var tab: Tab = .messages
+
+    private static let rowLimit = 2_000
+
+    enum Tab: String, CaseIterable, Identifiable {
+        case messages, events, publish
+
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .messages: "Messages"
+            case .events: "Events"
+            case .publish: "Publish"
+            }
+        }
+    }
 
     private var stream: MessageStream? {
         guard let store = model.store(for: profileID) else { return nil }
         return MessageStream(store: store, filter: filter, rowLimit: Self.rowLimit)
     }
 
-    private static let rowLimit = 2_000
-
     var body: some View {
         VStack(spacing: 0) {
-            let rows = showEvents ? [] : (stream?.rows() ?? [])
-            FilterBar(
-                model: model,
-                profileID: profileID,
-                filter: $filter,
-                shownRowCount: rows.count,
-                rowLimit: Self.rowLimit
-            )
-            Divider()
+            let rows = tab == .messages ? (stream?.rows() ?? []) : []
 
-            if showEvents {
-                EventLogView(model: model, profileID: profileID)
-            } else if let stream {
-                VSplitView {
-                    StreamView(
-                        model: model,
-                        profileID: profileID,
-                        filter: $filter,
-                        selection: $selection,
-                        rows: rows
-                    )
-                    .frame(minHeight: 160)
-
-                    if let selection, let detail = stream.detail(for: selection) {
-                        PayloadView(detail: detail)
-                            .frame(minHeight: 140)
-                    } else {
-                        Placeholder(
-                            icon: "hand.point.up.left",
-                            title: "No message selected",
-                            detail: rows.isEmpty ? "Nothing to inspect yet." : "Select a message to see its payload."
-                        )
-                        .frame(minHeight: 140)
-                    }
-                }
-            } else {
-                Placeholder(
-                    icon: "waveform",
-                    title: "Not connected",
-                    detail: "Connect to this broker to receive messages (⌘K)."
+            if tab == .messages {
+                FilterBar(
+                    model: model,
+                    profileID: profileID,
+                    filter: $filter,
+                    shownRowCount: rows.count,
+                    rowLimit: Self.rowLimit
                 )
+                Divider()
             }
-        }
-        .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 8) {
-                Picker("", selection: $showEvents) {
-                    Text("Messages").tag(false)
-                    Text("Events").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 180)
 
-                if let dropped = model.statistics(for: profileID)?.droppedCount, dropped > 0 {
-                    Label("\(dropped) messages dropped — history is bounded", systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-                Spacer()
+            switch tab {
+            case .events:
+                EventLogView(model: model, profileID: profileID)
+            case .publish:
+                PublishPanel(model: model, profileID: profileID)
+            case .messages:
+                messages(rows: rows)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(.bar)
         }
+        .safeAreaInset(edge: .bottom) { tabBar }
         // Selecting a message that has since been evicted would show a stale payload.
         .onChange(of: model.statistics(for: profileID)?.droppedCount) { _, _ in
             if let selection, stream?.detail(for: selection) == nil {
                 self.selection = nil
             }
         }
+    }
+
+    @ViewBuilder
+    private func messages(rows: [MessageRow]) -> some View {
+        if let stream {
+            VSplitView {
+                StreamView(
+                    model: model,
+                    profileID: profileID,
+                    filter: $filter,
+                    selection: $selection,
+                    rows: rows
+                )
+                .frame(minHeight: 160)
+
+                if let selection, let detail = stream.detail(for: selection) {
+                    PayloadView(detail: detail)
+                        .frame(minHeight: 140)
+                } else {
+                    Placeholder(
+                        icon: "hand.point.up.left",
+                        title: "No message selected",
+                        detail: rows.isEmpty ? "Nothing to inspect yet." : "Select a message to see its payload."
+                    )
+                    .frame(minHeight: 140)
+                }
+            }
+        } else {
+            Placeholder(
+                icon: "waveform",
+                title: "Not connected",
+                detail: "Connect to this broker to receive messages (⌘K)."
+            )
+        }
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 8) {
+            Picker("", selection: $tab) {
+                ForEach(Tab.allCases) { tab in
+                    Text(tab.label).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 260)
+
+            if let dropped = model.statistics(for: profileID)?.droppedCount, dropped > 0 {
+                Label("\(dropped) messages dropped — history is bounded", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.bar)
     }
 }

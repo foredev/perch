@@ -118,13 +118,25 @@ import Testing
         }
         let outline = TopicOutline(store: store)
 
-        let start = ContinuousClock.now
-        let rows = outline.rows(expanded: ["root-0"])
-        let seconds = Double((ContinuousClock.now - start) / .seconds(1))
+        // Compare like with like rather than against the clock: an absolute threshold
+        // measures the machine and the build configuration, and a debug build on a busy
+        // machine failed a 16 ms bound that release meets twenty times over.
+        let allRoots = Set((0..<50).map { "root-\($0)" })
+        let oneStart = ContinuousClock.now
+        let fewRows = outline.rows(expanded: ["root-0"])
+        let oneCost = ContinuousClock.now - oneStart
 
-        // 50 roots plus one expanded root's 1 000 children — not 50 000 nodes.
-        #expect(rows.count < 1_200)
-        #expect(seconds < 0.016, "outline build took \(seconds)s")
+        let allStart = ContinuousClock.now
+        let manyRows = outline.rows(expanded: allRoots)
+        let allCost = ContinuousClock.now - allStart
+
+        // 50 roots plus one expanded root's children — not 50 000 nodes.
+        #expect(fewRows.count < 1_200)
+        #expect(manyRows.count > 40_000)
+        // Laziness is the property under test: showing one branch must cost a fraction of
+        // showing them all.
+        #expect(oneCost < allCost / 3, "one branch cost \(oneCost), all branches \(allCost)")
+        #expect(Double(oneCost / .seconds(1)) < 1, "outline build took \(oneCost)")
     }
 
     // MARK: - Latest values

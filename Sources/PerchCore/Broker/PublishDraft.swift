@@ -76,6 +76,13 @@ public struct PublishDraft: Sendable, Equatable {
         guard topic.utf8.count <= PublishDraft.topicByteLimit else { throw PublishError.topicTooLong }
     }
 
+    /// True while nothing has been entered. The view uses this to hold back validation
+    /// messages: telling someone their topic is missing before they have typed is noise,
+    /// not help. The error itself is still reported, so Publish stays disabled.
+    public var isPristine: Bool {
+        topic.isEmpty && input.text.isEmpty
+    }
+
     /// Non-nil while the draft cannot be sent.
     public var validationError: String? {
         do {

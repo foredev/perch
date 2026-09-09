@@ -51,18 +51,32 @@ case "dump":
 case "press", "find":
     // Only actionable controls, and only an exact title match: a loose contains-match
     // happily "presses" a heading or a label and reports success.
+    //
+    // "AXButton:Publish" restricts the search to one role, for when a tab and a button
+    // share a label -- as Perch's Publish tab and Publish button do.
+    var requiredRole: String?
+    var wanted = needle
+    if needle.hasPrefix("AX"), let colon = needle.firstIndex(of: ":") {
+        requiredRole = String(needle[needle.startIndex..<colon])
+        wanted = String(needle[needle.index(after: colon)...])
+    }
     var target: AXUIElement?
     walk(root, depth: 0) { element, _ in
         guard target == nil else { return true }
         let role = attribute(element, kAXRoleAttribute, as: String.self) ?? ""
-        guard role == kAXButtonRole || role == kAXMenuItemRole || role == kAXCheckBoxRole else { return false }
+        if let requiredRole {
+            guard role == requiredRole else { return false }
+        } else {
+            guard role == kAXButtonRole || role == kAXMenuItemRole || role == kAXCheckBoxRole
+                || role == kAXRadioButtonRole || role == kAXPopUpButtonRole else { return false }
+        }
         let title = attribute(element, kAXTitleAttribute, as: String.self)
             ?? attribute(element, kAXDescriptionAttribute, as: String.self) ?? ""
-        guard title.compare(needle, options: .caseInsensitive) == .orderedSame else { return false }
+        guard title.compare(wanted, options: .caseInsensitive) == .orderedSame else { return false }
         target = element
         return true
     }
-    guard let target else { print("no actionable element titled '\(needle)'"); exit(1) }
+    guard let target else { print("no actionable element titled '\(wanted)'"); exit(1) }
     if command == "press" {
         let result = AXUIElementPerformAction(target, kAXPressAction as CFString)
         print("pressed [\(describe(target))] -> \(result == .success ? "ok" : "failed(\(result.rawValue))")")
@@ -94,7 +108,8 @@ case "setfield":
     let value = parts.count > 1 ? parts[1] : ""
     var fields: [AXUIElement] = []
     walk(root, depth: 0) { element, _ in
-        if (attribute(element, kAXRoleAttribute, as: String.self) ?? "") == kAXTextFieldRole {
+        let role = attribute(element, kAXRoleAttribute, as: String.self) ?? ""
+        if role == kAXTextFieldRole || role == kAXTextAreaRole {
             fields.append(element)
         }
         return false
@@ -102,6 +117,20 @@ case "setfield":
     guard fields.count > wanted else { print("only \(fields.count) text fields"); exit(1) }
     let result = AXUIElementSetAttributeValue(fields[wanted], kAXValueAttribute as CFString, value as CFString)
     print("set field \(wanted) to '\(value)' -> \(result == .success ? "ok" : "failed(\(result.rawValue))")")
+case "focus":
+    // Focuses the nth text field or text area, so real keystrokes can be typed into it.
+    // Setting AXValue directly does not commit through a SwiftUI binding, so a field
+    // filled that way looks right on screen while the view's state stays empty.
+    let wanted = Int(needle) ?? 0
+    var fields: [AXUIElement] = []
+    walk(root, depth: 0) { element, _ in
+        let role = attribute(element, kAXRoleAttribute, as: String.self) ?? ""
+        if role == kAXTextFieldRole || role == kAXTextAreaRole { fields.append(element) }
+        return false
+    }
+    guard fields.count > wanted else { print("only \(fields.count) fields"); exit(1) }
+    let result = AXUIElementSetAttributeValue(fields[wanted], kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    print("focused field \(wanted) -> \(result == .success ? "ok" : "failed(\(result.rawValue))")")
 default:
     print("usage: ax.swift dump | find <text> | press <text> | selectrow <n> | setfield <n>|<value>"); exit(2)
 }

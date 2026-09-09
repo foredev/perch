@@ -150,6 +150,44 @@ private struct StubNetworkMonitor: NetworkPathMonitoring {
         #expect(attempts >= 2)
     }
 
+    @Test func stateAndEventsAreVisibleAsSoonAsConnectReturns() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+
+        await model.connect(profile.id)
+
+        // No polling: the events emitted during connect() must already be in the model.
+        // Subscribing to the actor's stream in a detached Task raced with connect, so the
+        // connecting/connected/failed events were emitted before anyone was listening and
+        // the UI showed an idle broker that was in fact connected.
+        let events = model.events(for: profile.id)
+        #expect(!events.isEmpty, "no events after connect returned")
+        #expect(events.contains { $0.kind == .connecting })
+        #expect(model.state(for: profile.id) != .disconnected)
+    }
+
+    @Test func stateAndEventsSurviveASecondConnect() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+        await model.connect(profile.id)
+        let first = model.events(for: profile.id).count
+
+        await model.connect(profile.id)
+
+        // Reconnecting must add events, not duplicate the log or reset it.
+        #expect(model.events(for: profile.id).count > first)
+    }
+
+    @Test func disconnectingIsReflectedImmediately() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+        await model.connect(profile.id)
+
+        await model.disconnect(profile.id)
+
+        #expect(model.state(for: profile.id) == .disconnected)
+    }
+
     @Test func connectingCreatesExactlyOneConnectionPerProfile() async throws {
         let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
         try model.save(profile, password: nil)

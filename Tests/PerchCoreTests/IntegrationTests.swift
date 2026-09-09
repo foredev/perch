@@ -332,14 +332,14 @@ final class BrokerIntegrationTests {
         let start = ContinuousClock.now
         broker.publishMany(topic: "load/stream", count: 10_000, payload: "msg")
 
-        // Wait for the count to stop rising rather than for a fixed delay.
-        var previous = -1
-        var stable = 0
-        while stable < 6 {
-            try await Task.sleep(for: .milliseconds(200))
-            let current = store.statistics.messageCount
-            if current == previous { stable += 1 } else { stable = 0 }
-            previous = current
+        // Wait for the full count, not for the count to stop rising: a QoS 1 stream can
+        // pause for longer than any "looks finished" heuristic allows, and that made this
+        // test fail at 9 438 of 10 000 with nothing actually lost.
+        var arrived = 0
+        for _ in 0..<200 {
+            arrived = store.statistics.messageCount
+            if arrived >= 10_000 { break }
+            try await Task.sleep(for: .milliseconds(100))
         }
         let seconds = Double((ContinuousClock.now - start) / .seconds(1))
 

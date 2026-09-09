@@ -88,6 +88,26 @@ import Testing
     }
 }
 
+@Suite struct PublishDraftPristineTests {
+    @Test func anUntouchedDraftIsPristine() {
+        // An empty panel must not scold the user before they have typed anything.
+        #expect(PublishDraft().isPristine)
+    }
+
+    @Test func typingATopicEndsPristine() {
+        #expect(!PublishDraft(topic: "a", input: PayloadInput()).isPristine)
+    }
+
+    @Test func typingAPayloadEndsPristine() {
+        #expect(!PublishDraft(topic: "", input: PayloadInput(format: .text, text: "x")).isPristine)
+    }
+
+    @Test func aPristineDraftStillReportsItsValidationError() {
+        // The error exists — the view decides when to show it — so Publish stays disabled.
+        #expect(PublishDraft().validationError != nil)
+    }
+}
+
 @Suite struct PublishDraftConversionTests {
     @Test func draftBecomesASavedPublish() throws {
         var draft = PublishDraft(topic: "fore/cmd/x", input: PayloadInput(format: .hex, text: "00ff"))

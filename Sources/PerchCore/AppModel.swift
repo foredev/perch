@@ -172,6 +172,7 @@ public final class AppModel {
             await connection.setAutoReconnect(true)
         }
         await connection.connect()
+        await refresh(id)
     }
 
     /// Connect or disconnect, whichever the current state calls for.
@@ -190,6 +191,7 @@ public final class AppModel {
     public func disconnect(_ id: UUID) async {
         guard let connection = connections[id] else { return }
         await connection.disconnect()
+        await refresh(id)
     }
 
     /// Manual resubscribe, for the Connection ▸ Resubscribe command. Normal connects do
@@ -203,6 +205,7 @@ public final class AppModel {
         } catch {
             lastError = error.localizedDescription
         }
+        await refresh(id)
     }
 
     public func publish(_ publish: SavedPublish, on id: UUID) async {
@@ -215,12 +218,14 @@ public final class AppModel {
         } catch {
             lastError = error.localizedDescription
         }
+        await refresh(id)
     }
 
     /// Sends a composed draft. Returns the error text on failure so the panel can show it.
     @discardableResult
     public func publish(_ draft: PublishDraft, on id: UUID) async -> String? {
         guard let connection = connections[id] else { return "Not connected" }
+        defer { Task { await refresh(id) } }
         do {
             try await connection.publish(draft.makeSavedPublish(name: "ad hoc"))
             return nil
@@ -228,6 +233,21 @@ public final class AppModel {
             let message = error.localizedDescription
             lastError = message
             return message
+        }
+    }
+
+    /// Re-fires a saved message as it was stored.
+    @discardableResult
+    public func publishSaved(_ message: SavedPublish, on id: UUID) async -> String? {
+        guard let connection = connections[id] else { return "Not connected" }
+        defer { Task { await refresh(id) } }
+        do {
+            try await connection.publish(message)
+            return nil
+        } catch {
+            let text = error.localizedDescription
+            lastError = text
+            return text
         }
     }
 
@@ -265,22 +285,40 @@ public final class AppModel {
         } catch {
             lastError = error.localizedDescription
         }
+        await refresh(id)
     }
 
     // MARK: - Internals
 
+    /// Watches a connection for changes.
+    ///
+    /// The stream items are treated as triggers, not as the data: each one causes a
+    /// re-read of the actor's own state and event log. Mirroring the stream instead meant
+    /// losing everything emitted before the subscribing Task had registered — which is
+    /// every event of the connect that started it, so the UI showed an idle broker that
+    /// was in fact connected. Re-reading is also idempotent, so a trigger arriving during
+    /// a refresh cannot duplicate an event.
     private func observe(_ connection: BrokerConnection, id: UUID) {
         let stateTask = Task { [weak self] in
-            for await state in await connection.states() {
-                await MainActor.run { self?.states[id] = state }
+            for await _ in await connection.states() {
+                await self?.refresh(id)
             }
         }
         let eventTask = Task { [weak self] in
-            for await event in await connection.events() {
-                await MainActor.run { self?.eventLogs[id, default: EventLog()].append(event) }
+            for await _ in await connection.events() {
+                await self?.refresh(id)
             }
         }
         observers[id] = [stateTask, eventTask]
+    }
+
+    /// Copies a connection's authoritative state and event log into the model.
+    private func refresh(_ id: UUID) async {
+        guard let connection = connections[id] else { return }
+        let state = await connection.state
+        let log = await connection.eventLog
+        states[id] = state
+        eventLogs[id] = log
     }
 
     /// Carries store updates to the UI at most once per frame, however fast messages
