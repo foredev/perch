@@ -17,6 +17,9 @@ public actor BrokerConnection {
     public private(set) var profile: BrokerProfile
     public private(set) var state: ConnectionState = .disconnected
     public private(set) var eventLog: EventLog
+    /// Everything received on this connection. Shared with the UI, which drains it per
+    /// frame rather than reading it per message.
+    public let store: MessageStore
 
     private let secrets: any SecretStore
     private let backoff: BackoffPolicy
@@ -45,12 +48,14 @@ public actor BrokerConnection {
         profile: BrokerProfile,
         secrets: any SecretStore,
         backoff: BackoffPolicy = .default,
-        eventCapacity: Int = 500
+        eventCapacity: Int = 500,
+        store: MessageStore = MessageStore()
     ) {
         self.profile = profile
         self.secrets = secrets
         self.backoff = backoff
         self.eventLog = EventLog(capacity: eventCapacity)
+        self.store = store
     }
 
     // MARK: - Observation
@@ -126,6 +131,7 @@ public actor BrokerConnection {
             record(.connected(sessionPresent: sessionPresent))
             transition(to: .connected(sessionPresent: sessionPresent))
             installCloseListener(for: client)
+            installPublishListener(for: client)
             await applyProfileSubscriptions()
         } catch {
             // mqtt-nio traps if a client is deallocated without an explicit shutdown, so a
@@ -249,6 +255,26 @@ public actor BrokerConnection {
         return (lastWill.topic, ByteBuffer(bytes: lastWill.payload), lastWill.qos.mqttQoS, lastWill.retain, .init())
     }
 
+    /// Feeds received messages into the store.
+    ///
+    /// Deliberately not an actor hop per message: the listener runs on the NIO event loop
+    /// and writes straight into the lock-guarded store, so the network path never waits on
+    /// Perch's own actors or on the UI.
+    private func installPublishListener(for client: MQTTClient) {
+        let store = store
+        client.addPublishListener(named: "perch.\(profile.id.uuidString)") { result in
+            guard case let .success(publish) = result else { return }
+            var buffer = publish.payload
+            let payload = buffer.readData(length: buffer.readableBytes) ?? Data()
+            store.ingest(
+                topic: publish.topicName,
+                payload: payload,
+                qos: QoS(rawValue: Int(publish.qos.rawValue)) ?? .atMostOnce,
+                retained: publish.retain
+            )
+        }
+    }
+
     /// mqtt-nio reports unexpected closes through a listener rather than the connect call.
     private func installCloseListener(for client: MQTTClient) {
         client.addCloseListener(named: "perch.\(profile.id.uuidString)") { [weak self] _ in
@@ -296,6 +322,7 @@ public actor BrokerConnection {
     private func tearDownClient() async {
         guard let client else { return }
         client.removeCloseListener(named: "perch.\(profile.id.uuidString)")
+        client.removePublishListener(named: "perch.\(profile.id.uuidString)")
         if client.isActive() {
             try? await client.disconnect()
         }

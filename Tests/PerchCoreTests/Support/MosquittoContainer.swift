@@ -75,6 +75,14 @@ final class MosquittoContainer {
         _ = Self.run("/usr/bin/env", arguments)
     }
 
+    /// Publishes raw bytes, for checking that binary payloads survive intact.
+    func publishHex(topic: String, hex: String) {
+        _ = Self.run("/usr/bin/env", [
+            "docker", "exec", name, "sh", "-c",
+            "printf '\\x\(hex.chunked(2).joined(separator: "\\x"))' | mosquitto_pub -t \(topic) -q 1 -s",
+        ])
+    }
+
     private func waitUntilAccepting(timeout: TimeInterval = 30) throws {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
@@ -111,5 +119,17 @@ final class MosquittoContainer {
     enum ContainerError: Error {
         case startFailed(String)
         case neverBecameReady(String)
+    }
+}
+
+
+private extension String {
+    /// Splits into fixed-size chunks, for building a printf escape sequence.
+    func chunked(_ size: Int) -> [String] {
+        stride(from: 0, to: count, by: size).map { offset in
+            let start = index(startIndex, offsetBy: offset)
+            let end = index(start, offsetBy: min(size, count - offset))
+            return String(self[start..<end])
+        }
     }
 }

@@ -160,6 +160,48 @@ private struct StubNetworkMonitor: NetworkPathMonitoring {
         #expect(model.connectionCount == 1)
     }
 
+    @Test func ingestedMessagesReachTheModelWithoutABroker() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+        await model.connect(profile.id)
+
+        // Write straight into the connection's store, as the publish listener does.
+        let store = try #require(model.store(for: profile.id))
+        for index in 0..<500 {
+            store.ingest(topic: "a/\(index % 5)", payload: Data([1, 2, 3]), qos: QoS.atMostOnce, retained: false)
+        }
+
+        // The coalescer carries it to the model within a frame or two.
+        var seen = 0
+        for _ in 0..<60 {
+            seen = model.statistics(for: profile.id)?.messageCount ?? 0
+            if seen == 500 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(seen == 500)
+        #expect(model.statistics(for: profile.id)?.topicCount == 5)
+        #expect((model.messagesPerSecond(for: profile.id) ?? 0) > 0)
+    }
+
+    @Test func statisticsAreNilForAProfileThatHasNeverConnected() throws {
+        let profile = BrokerProfile(name: "idle", host: "localhost")
+        try model.save(profile, password: nil)
+
+        #expect(model.statistics(for: profile.id) == nil)
+        #expect(model.store(for: profile.id) == nil)
+    }
+
+    @Test func deletingAProfileStopsItsCoalescer() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+        await model.connect(profile.id)
+
+        try model.delete(profile.id)
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(model.statistics(for: profile.id) == nil)
+    }
+
     @Test func stateForAnUnconnectedProfileIsDisconnected() throws {
         let profile = BrokerProfile(name: "idle", host: "localhost")
         try model.save(profile, password: nil)

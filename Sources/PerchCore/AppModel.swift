@@ -20,6 +20,9 @@ public final class AppModel {
     private var states: [UUID: ConnectionState] = [:]
     private var eventLogs: [UUID: EventLog] = [:]
     private var observers: [UUID: [Task<Void, Never>]] = [:]
+    private var coalescers: [UUID: Coalescer] = [:]
+    private var ingestStatistics: [UUID: IngestStatistics] = [:]
+    private var ingestRates: [UUID: Double] = [:]
     private let networkMonitor: any NetworkPathMonitoring
 
     public init(
@@ -102,6 +105,20 @@ public final class AppModel {
 
     // MARK: - Connections
 
+    /// Traffic figures for a connection, or nil if it has never been connected.
+    public func statistics(for id: UUID) -> IngestStatistics? {
+        ingestStatistics[id]
+    }
+
+    public func messagesPerSecond(for id: UUID) -> Double? {
+        ingestRates[id]
+    }
+
+    /// The live store, for views that read history directly (the stream and tree panes).
+    public func store(for id: UUID) -> MessageStore? {
+        connections[id]?.store
+    }
+
     public func state(for id: UUID) -> ConnectionState {
         states[id] ?? .disconnected
     }
@@ -125,6 +142,7 @@ public final class AppModel {
             connections[id] = connection
             eventLogs[id] = EventLog()
             observe(connection, id: id)
+            startCoalescing(connection, id: id)
             await connection.setAutoReconnect(true)
         }
         await connection.connect()
@@ -189,9 +207,29 @@ public final class AppModel {
         observers[id] = [stateTask, eventTask]
     }
 
+    /// Carries store updates to the UI at most once per frame, however fast messages
+    /// arrive.
+    private func startCoalescing(_ connection: BrokerConnection, id: UUID) {
+        let coalescer = Coalescer(store: connection.store) { [weak self] update in
+            Task { @MainActor in
+                self?.ingestStatistics[id] = update.statistics
+                self?.ingestRates[id] = update.messagesPerSecond
+            }
+        }
+        coalescers[id] = coalescer
+        coalescer.start()
+        // Show zeroes immediately rather than an empty space until the first message.
+        ingestStatistics[id] = connection.store.statistics
+        ingestRates[id] = 0
+    }
+
     private func tearDown(_ id: UUID) {
         observers[id]?.forEach { $0.cancel() }
         observers[id] = nil
+        coalescers[id]?.stop()
+        coalescers[id] = nil
+        ingestStatistics[id] = nil
+        ingestRates[id] = nil
         states[id] = nil
         eventLogs[id] = nil
         if let connection = connections.removeValue(forKey: id) {

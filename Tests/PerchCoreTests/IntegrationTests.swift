@@ -226,6 +226,100 @@ final class BrokerIntegrationTests {
         await model.disconnect(profile.id)
     }
 
+    @Test func subscribedMessagesReachTheStore() async throws {
+        let connection = connection(profile(
+            name: "ingest",
+            subscriptions: [Subscription(filter: "fore/tele/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await connection.disconnect() } }
+        await connection.connect()
+
+        broker.publish(topic: "fore/tele/unit-7/status", payload: #"{"soc":78.4}"#, qos: 1)
+
+        let store = await connection.store
+        var arrived = false
+        for _ in 0..<40 where !arrived {
+            if store.statistics.messageCount > 0 { arrived = true; break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(arrived)
+
+        let message = store.ring.mostRecent(1).first
+        #expect(store.topicIndex.topic(for: message!.topicID) == "fore/tele/unit-7/status")
+        #expect(String(decoding: message!.payload, as: UTF8.self) == #"{"soc":78.4}"#)
+        #expect(store.tree.node(at: ["fore", "tele", "unit-7", "status"])?.messageCount == 1)
+    }
+
+    @Test func retainedMessagesArriveOnSubscribeAndAreFlagged() async throws {
+        broker.publish(topic: "fore/tele/unit-9/mode", payload: "charging", qos: 1, retain: true)
+
+        let connection = connection(profile(
+            name: "retained",
+            subscriptions: [Subscription(filter: "fore/tele/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await connection.disconnect() } }
+
+        await connection.connect()
+
+        let store = await connection.store
+        var arrived = false
+        for _ in 0..<40 where !arrived {
+            if store.statistics.messageCount > 0 { arrived = true; break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(arrived)
+        #expect(store.ring.mostRecent(1).first?.retained == true)
+        #expect(store.tree.node(at: ["fore", "tele", "unit-9", "mode"])?.isRetained == true)
+    }
+
+    @Test func binaryPayloadsSurviveByteForByte() async throws {
+        let connection = connection(profile(
+            name: "binary",
+            subscriptions: [Subscription(filter: "bin/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await connection.disconnect() } }
+        await connection.connect()
+
+        // Includes a NUL and high bytes, which naive string handling would mangle.
+        broker.publishHex(topic: "bin/blob", hex: "00ff10807f00")
+
+        let store = await connection.store
+        var arrived = false
+        for _ in 0..<40 where !arrived {
+            if store.statistics.messageCount > 0 { arrived = true; break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(arrived)
+        #expect(store.ring.mostRecent(1).first?.payload == Data([0x00, 0xFF, 0x10, 0x80, 0x7F, 0x00]))
+    }
+
+    @Test func messagesKeepArrivingAfterAReconnect() async throws {
+        let connection = connection(profile(
+            name: "ingest across reconnect",
+            subscriptions: [Subscription(filter: "fore/tele/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await connection.disconnect() } }
+        await connection.setAutoReconnect(true)
+        await connection.connect()
+        let store = await connection.store
+
+        try broker.restart()
+        for _ in 0..<60 where !(await connection.state.isConnected) {
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        #expect(await connection.state.isConnected)
+
+        broker.publish(topic: "fore/tele/unit-7/status", payload: "after", qos: 1)
+
+        // The point of Milestone 2's resubscribe fix: traffic must actually resume.
+        var arrived = false
+        for _ in 0..<40 where !arrived {
+            if store.statistics.messageCount > 0 { arrived = true; break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(arrived, "no messages after reconnecting")
+    }
+
     @Test func disconnectIsNotMistakenForADrop() async throws {
         let connection = connection(profile(name: "graceful"))
         await connection.setAutoReconnect(true)

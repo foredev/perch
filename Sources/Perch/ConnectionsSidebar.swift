@@ -108,10 +108,18 @@ struct BrokerRow: View {
         switch state {
         case .disconnected: profile.displayAddress
         case .connecting: "Connecting…"
-        case let .connected(sessionPresent): sessionPresent ? "Connected · session resumed" : "Connected"
+        case .connected:
+            // While connected, traffic is more informative than the address.
+            trafficText ?? "Connected"
         case let .reconnecting(attempt, delay): "Reconnecting in \(Int(delay.rounded()))s · attempt \(attempt)"
         case let .failed(reason): reason
         }
+    }
+
+    /// Formatting lives in PerchCore's TrafficSummary so it is tested without a screen.
+    private var trafficText: String? {
+        guard let statistics = model.statistics(for: profile.id) else { return nil }
+        return TrafficSummary.text(for: statistics, rate: model.messagesPerSecond(for: profile.id) ?? 0)
     }
 }
 
