@@ -215,6 +215,22 @@ public actor BrokerConnection {
         }
     }
 
+    /// Forgets a retained value by publishing a zero-byte retained message — the only way
+    /// MQTT offers. Deliberately at QoS 1, so the broker acknowledges it: a lost clear
+    /// leaves stale data that looks live to every future subscriber.
+    public func clearRetained(topic: String) async throws {
+        try await publish(SavedPublish(
+            name: "clear retained",
+            topic: topic,
+            payload: Data(),
+            qos: .atLeastOnce,
+            retain: true
+        ))
+        // The broker strips the retain flag when forwarding a live publish to an existing
+        // subscriber, so the copy that comes back cannot clear the flag by itself.
+        store.tree.clearRetainedFlag(topic: topic)
+    }
+
     // MARK: - Network changes
 
     /// Called when the machine's network path changes.

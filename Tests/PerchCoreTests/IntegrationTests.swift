@@ -405,6 +405,70 @@ final class BrokerIntegrationTests {
         #expect(store.ring.mostRecent(1).first?.properties.isEmpty == true)
     }
 
+    @Test func clearingARetainedValueRemovesItFromTheBroker() async throws {
+        broker.publish(topic: "retained/gone", payload: "stale", qos: 1, retain: true)
+
+        let publisher = connection(profile(name: "clearer"))
+        defer { Task { await publisher.disconnect() } }
+        await publisher.connect()
+        try await publisher.clearRetained(topic: "retained/gone")
+        try await Task.sleep(for: .milliseconds(400))
+
+        // An independent client is the only honest check: ask the broker afresh.
+        let observer = connection(profile(
+            name: "observer",
+            subscriptions: [Subscription(filter: "retained/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await observer.disconnect() } }
+        await observer.connect()
+        try await Task.sleep(for: .milliseconds(600))
+
+        #expect(await observer.store.statistics.messageCount == 0)
+    }
+
+    @Test func clearingRetainedIsRecordedAsAnEvent() async throws {
+        let connection = connection(profile(name: "clear events"))
+        defer { Task { await connection.disconnect() } }
+        await connection.connect()
+
+        try await connection.clearRetained(topic: "retained/logged")
+
+        // It changes broker state, so it belongs in the log rather than happening silently.
+        let events = await connection.eventLog.events
+        #expect(events.contains { event in
+            if case let .published(topic, bytes) = event.kind {
+                return topic == "retained/logged" && bytes == 0
+            }
+            return false
+        })
+    }
+
+    @Test func clearingRetainedClearsTheTreeFlag() async throws {
+        broker.publish(topic: "retained/flag", payload: "value", qos: 1, retain: true)
+        let connection = connection(profile(
+            name: "flag",
+            subscriptions: [Subscription(filter: "retained/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await connection.disconnect() } }
+        await connection.connect()
+
+        let store = await connection.store
+        for _ in 0..<40 where store.statistics.messageCount == 0 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(store.tree.node(at: ["retained", "flag"])?.isRetained == true)
+
+        try await connection.clearRetained(topic: "retained/flag")
+
+        // The empty retained payload comes back to us as a subscriber and clears the flag.
+        var cleared = false
+        for _ in 0..<40 {
+            if store.tree.node(at: ["retained", "flag"])?.isRetained == false { cleared = true; break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(cleared)
+    }
+
     @Test func disconnectIsNotMistakenForADrop() async throws {
         let connection = connection(profile(name: "graceful"))
         await connection.setAutoReconnect(true)

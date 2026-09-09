@@ -100,6 +100,14 @@ import Testing
         #expect(seen.last?.isConnected == false)
     }
 
+    @Test func clearingRetainedWhileDisconnectedThrows() async {
+        let connection = connection(deadProfile())
+
+        await #expect(throws: BrokerConnectionError.notConnected) {
+            try await connection.clearRetained(topic: "a/b")
+        }
+    }
+
     @Test func publishingWhileDisconnectedThrows() async {
         let connection = connection(deadProfile())
 

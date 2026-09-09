@@ -138,6 +138,19 @@ public final class TopicTree: @unchecked Sendable {
             .map { snapshotLocked($0, asOf: now) }
     }
 
+    /// Marks a topic as no longer retained.
+    ///
+    /// Needed because a broker forwarding a live publish to an existing subscriber strips
+    /// the retain flag (MQTT 3.1.1 §3.3.1.3), so the zero-byte message that clears a
+    /// retained value arrives looking like an ordinary empty publish. When Perch is the
+    /// one clearing it, it knows better than the flag on the wire.
+    public func clearRetainedFlag(topic: String) {
+        let levels = topic.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        lock.lock()
+        defer { lock.unlock() }
+        findLocked(levels)?.isRetained = false
+    }
+
     public func clear() {
         lock.lock()
         defer { lock.unlock() }

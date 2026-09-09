@@ -188,6 +188,26 @@ import Testing
         #expect(rate < 110)
     }
 
+    @Test func retainedFlagCanBeClearedDirectly() {
+        let tree = TopicTree()
+        record(tree, "a/b", retained: true)
+
+        tree.clearRetainedFlag(topic: "a/b")
+
+        #expect(tree.node(at: ["a", "b"])?.isRetained == false)
+        // Clearing a flag must not disturb the counters.
+        #expect(tree.node(at: ["a", "b"])?.messageCount == 1)
+    }
+
+    @Test func clearingTheFlagOnAnUnknownTopicIsHarmless() {
+        let tree = TopicTree()
+        record(tree, "a/b", retained: true)
+
+        tree.clearRetainedFlag(topic: "nothing/here")
+
+        #expect(tree.node(at: ["a", "b"])?.isRetained == true)
+    }
+
     @Test func clearRemovesEverything() {
         let tree = TopicTree()
         record(tree, "a/b/c")

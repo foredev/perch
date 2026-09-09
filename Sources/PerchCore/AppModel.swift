@@ -217,6 +217,19 @@ public final class AppModel {
         }
     }
 
+    /// Clears a retained value. Changes broker state, so the UI confirms before calling.
+    public func clearRetained(topic: String, on id: UUID) async {
+        guard let connection = connections[id] else {
+            lastError = "Not connected"
+            return
+        }
+        do {
+            try await connection.clearRetained(topic: topic)
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
     // MARK: - Internals
 
     private func observe(_ connection: BrokerConnection, id: UUID) {
