@@ -4,6 +4,8 @@ import SwiftUI
 struct RootView: View {
     @Binding var layout: LayoutState
     @SceneStorage("layout") private var storedLayout: String = ""
+    /// Width the tree pane had when the current divider drag began.
+    @State private var dragStartWidth: Double?
 
     var body: some View {
         NavigationSplitView(columnVisibility: sidebarVisibility) {
@@ -14,29 +16,39 @@ struct RootView: View {
                     max: layout.sidebar.maximumWidth
                 )
         } detail: {
-            HSplitView {
+            // A hand-rolled split rather than HSplitView: HSplitView ignores idealWidth and
+            // divides space its own way, which would leave PaneState's tested snap and
+            // clamp rules unused.
+            HStack(spacing: 0) {
                 if layout.topicTree.needsUpdates {
                     TopicTreePane()
-                        .frame(
-                            minWidth: layout.topicTree.minimumWidth,
-                            idealWidth: layout.topicTree.currentWidth,
-                            maxWidth: layout.topicTree.maximumWidth
-                        )
+                        .frame(width: layout.topicTree.currentWidth)
                 } else {
-                    CollapsedRail(label: "Topic Tree") { layout.topicTree.expand() }
+                    CollapsedRail(label: "Topic Tree") {
+                        withAnimation(.easeOut(duration: 0.15)) { layout.topicTree.expand() }
+                    }
                 }
 
+                PaneDivider(
+                    onChanged: { translation in
+                        let start = dragStartWidth ?? layout.topicTree.currentWidth
+                        dragStartWidth = start
+                        layout.topicTree.applyDrag(startWidth: start, translation: translation)
+                    },
+                    onEnded: { dragStartWidth = nil }
+                )
+
                 MessagePane()
-                    .frame(minWidth: 420)
+                    .frame(minWidth: 360, maxWidth: .infinity)
             }
         }
         .navigationTitle("Perch")
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
-                    layout.topicTree.toggle()
+                    withAnimation(.easeOut(duration: 0.15)) { layout.topicTree.toggle() }
                 } label: {
-                    Label("Toggle Topic Tree", systemImage: "sidebar.squares.left")
+                    Label("Toggle Topic Tree", systemImage: "list.bullet.indent")
                 }
                 .help("Show or hide the topic tree (⌘2)")
             }
@@ -61,6 +73,32 @@ struct RootView: View {
     }
 }
 
+/// Draggable divider with a wider invisible hit area than its visible hairline.
+struct PaneDivider: View {
+    let onChanged: (Double) -> Void
+    let onEnded: () -> Void
+
+    var body: some View {
+        Rectangle()
+            .fill(.separator)
+            .frame(width: 1)
+            .overlay {
+                Rectangle()
+                    .fill(.clear)
+                    .frame(width: 9)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                    }
+                    .gesture(
+                        DragGesture(minimumDistance: 1)
+                            .onChanged { onChanged($0.translation.width) }
+                            .onEnded { _ in onEnded() }
+                    )
+            }
+    }
+}
+
 /// A collapsed pane leaves a rail behind so it can be brought back without the menu.
 struct CollapsedRail: View {
     let label: String
@@ -70,6 +108,7 @@ struct CollapsedRail: View {
         Button(action: expand) {
             Image(systemName: "chevron.right")
                 .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
                 .frame(width: PaneState.railWidth)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -114,7 +153,7 @@ struct Placeholder: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 28)).foregroundStyle(.tertiary)
+            Image(systemName: icon).font(.system(size: 26)).foregroundStyle(.tertiary)
             Text(title).font(.headline)
             Text(detail).font(.subheadline).foregroundStyle(.secondary)
         }

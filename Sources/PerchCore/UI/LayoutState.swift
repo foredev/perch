@@ -45,6 +45,13 @@ public struct PaneState: Codable, Sendable, Equatable {
         isCollapsed.toggle()
     }
 
+    /// Applies a divider drag of `translation` points from the width the pane had when
+    /// the gesture began. Keeping this in the model means the snap and clamp rules are
+    /// the same whether a pane is resized by drag, menu or restore.
+    public mutating func applyDrag(startWidth: Double, translation: Double) {
+        resize(to: startWidth + translation)
+    }
+
     /// Applies a divider drag. Dragging well past the minimum snaps the pane shut,
     /// and dragging a collapsed pane open restores it.
     public mutating func resize(to width: Double) {

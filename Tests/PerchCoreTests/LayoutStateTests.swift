@@ -117,3 +117,49 @@ import Testing
         #expect(restored == nil)
     }
 }
+
+@Suite struct PaneDragTests {
+    @Test func draggingRightWidensThePane() {
+        var pane = PaneState(preferredWidth: 320)
+
+        pane.applyDrag(startWidth: 320, translation: 80)
+
+        #expect(pane.currentWidth == 400)
+    }
+
+    @Test func draggingLeftNarrowsThePane() {
+        var pane = PaneState(preferredWidth: 320, minimumWidth: 200, maximumWidth: 700)
+
+        pane.applyDrag(startWidth: 320, translation: -60)
+
+        #expect(pane.currentWidth == 260)
+    }
+
+    @Test func draggingFarLeftSnapsShut() {
+        var pane = PaneState(preferredWidth: 320, minimumWidth: 200, maximumWidth: 700)
+
+        pane.applyDrag(startWidth: 320, translation: -280)
+
+        #expect(pane.isCollapsed)
+    }
+
+    @Test func draggingBeyondMaximumClamps() {
+        var pane = PaneState(preferredWidth: 320, minimumWidth: 200, maximumWidth: 700)
+
+        pane.applyDrag(startWidth: 320, translation: 2_000)
+
+        #expect(pane.currentWidth == 700)
+    }
+
+    @Test func draggingACollapsedPaneOpensItFromTheRail() {
+        var pane = PaneState(preferredWidth: 320, minimumWidth: 200, maximumWidth: 700)
+        pane.collapse()
+
+        // A drag starting from the rail should reopen at rail + translation, clamped up
+        // to the minimum, rather than jumping back to the old width.
+        pane.applyDrag(startWidth: PaneState.railWidth, translation: 300)
+
+        #expect(pane.isCollapsed == false)
+        #expect(pane.currentWidth == 328)
+    }
+}
