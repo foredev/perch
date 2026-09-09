@@ -24,10 +24,23 @@ printf 'APPL????' > "$CONTENTS/PkgInfo"
 
 plutil -lint "$CONTENTS/Info.plist" >/dev/null
 
-# Ad-hoc signature: enough for local use, and required for Keychain access to persist
-# across rebuilds. Notarization would replace "-" with a Developer ID identity.
-printf 'Signing (ad-hoc)...\n'
-codesign --force --sign - \
+# Signing identity.
+#
+# An ad-hoc signature has no stable code identity: any change to the bundle gives it a
+# new code hash, and macOS ties Keychain ACLs to that hash. So "Always Allow" on a
+# password prompt only ever applies to the exact build that asked, and the prompt
+# returns after every rebuild.
+#
+# Set PERCH_SIGN_IDENTITY to a code-signing certificate to fix that -- a self-signed one
+# is enough, since the identity only has to be *stable*, not trusted by Apple. See the
+# README section "Keychain prompts on every build".
+IDENTITY="${PERCH_SIGN_IDENTITY:--}"
+if [ "$IDENTITY" = "-" ]; then
+    printf 'Signing (ad-hoc; Keychain will re-prompt after each rebuild)...\n'
+else
+    printf 'Signing as %s...\n' "$IDENTITY"
+fi
+codesign --force --sign "$IDENTITY" \
     --entitlements Resources/Perch.entitlements \
     --options runtime \
     --timestamp=none \

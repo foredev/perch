@@ -4,6 +4,20 @@ import NIOSSL
 import Testing
 @testable import PerchCore
 
+/// Counts reads, to prove a Keychain lookup does not happen when it cannot be useful.
+private final class CountingSecretStore: SecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var reads = 0
+    var readCount: Int { lock.withLock { reads } }
+
+    func setSecret(_ value: String?, for key: SecretKey) throws {}
+
+    func secret(for key: SecretKey) throws -> String? {
+        lock.withLock { reads += 1 }
+        return nil
+    }
+}
+
 @Suite struct ClientConfigurationTests {
     let secrets = InMemorySecretStore()
 
@@ -154,6 +168,26 @@ import Testing
 
         #expect(configuration.userName == "admin")
         #expect(configuration.password == "hunter2")
+    }
+
+    @Test func aProfileWithoutAUsernameNeverReadsTheKeychain() throws {
+        // Reading a secret we could not use costs the user a Keychain prompt for nothing.
+        // Ad-hoc signing means that prompt returns after every rebuild.
+        let counting = CountingSecretStore()
+        let profile = BrokerProfile(name: "anonymous", host: "localhost")
+
+        _ = try ClientConfiguration.make(for: profile, secrets: counting)
+
+        #expect(counting.readCount == 0)
+    }
+
+    @Test func aProfileWithAUsernameDoesReadTheKeychain() throws {
+        let counting = CountingSecretStore()
+        let profile = BrokerProfile(name: "authenticated", host: "localhost", username: "robert")
+
+        _ = try ClientConfiguration.make(for: profile, secrets: counting)
+
+        #expect(counting.readCount == 1)
     }
 
     @Test func aProfileWithoutAStoredPasswordSendsNone() throws {

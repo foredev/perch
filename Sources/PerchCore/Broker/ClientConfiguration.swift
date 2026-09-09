@@ -61,7 +61,12 @@ public enum ClientConfiguration {
         for profile: BrokerProfile,
         secrets: any SecretStore
     ) throws -> MQTTClient.Configuration {
-        let password = try secrets.secret(for: SecretKey(profileID: profile.id, kind: .password))
+        // Only look for a password when there is a username to pair it with. An
+        // unnecessary read costs a Keychain prompt, and with an ad-hoc signature that
+        // prompt comes back after every rebuild because the app's code identity changes.
+        let password = profile.username == nil
+            ? nil
+            : try secrets.secret(for: SecretKey(profileID: profile.id, kind: .password))
         var tls = try profile.tls.map { try tlsConfiguration(from: $0) }
 
         // An encrypted connection to an IP address needs both halves of the workaround:

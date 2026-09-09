@@ -172,6 +172,31 @@ Payloads over 1 MB are truncated for display with a marker, and a truncated payl
 is never pretty-printed — formatting a fragment would claim a validity it does not
 have.
 
+## Keychain prompts on every build
+
+macOS may ask permission for Perch to read a broker password from the Keychain, and
+with an ad-hoc signature it asks again after every rebuild. That is not Perch losing
+the password — it is macOS correctly noticing that the application asking is not
+byte-for-byte the one you granted access to. An ad-hoc signature has no stable
+identity: change anything in the bundle and its code hash changes.
+
+Two ways to stop it:
+
+**Give Perch a stable identity.** Create a self-signed code-signing certificate once —
+Keychain Access → Certificate Assistant → Create a Certificate, name it e.g.
+`Perch Local`, Identity Type *Self Signed Root*, Certificate Type *Code Signing* —
+then build with it:
+
+```bash
+PERCH_SIGN_IDENTITY="Perch Local" make app
+```
+
+The certificate never has to be trusted by Apple; it only has to stay the same, so
+"Always Allow" keeps applying across rebuilds.
+
+**Or store no password.** A profile with no username never reads the Keychain at all,
+so an anonymous broker such as a local Mosquitto prompts for nothing.
+
 ## Limitations
 
 Deliberate, and worth knowing before you rely on Perch:
@@ -182,8 +207,9 @@ Deliberate, and worth knowing before you rely on Perch:
   recent 50 000 messages, not the whole ring. Both say when they stopped early
   instead of implying they searched everything.
 - **No Protobuf, CBOR or MessagePack decoding.** JSON, text and hex only.
-- **Ad-hoc signed.** Fine on your own machines; distributing it means signing with a
-  Developer ID and notarizing.
+- **Ad-hoc signed by default.** Fine on your own machines, but it makes macOS
+  re-ask for Keychain access after each rebuild; see above. Distributing it means
+  signing with a Developer ID and notarizing.
 - **Layout is per-app, not per-window.** The per-window approach lost the layout on
   relaunch; see the Milestone 1 notes.
 - **One window.** Several brokers can be connected at once, but they share one window.
