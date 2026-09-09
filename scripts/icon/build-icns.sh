@@ -1,16 +1,38 @@
 #!/bin/bash
 # Renders the icon at every size macOS asks for and packs it into Resources/Perch.icns.
+#
+# Two sources, because both are worth keeping:
+#   PERCH_ICON=faceted (default)  the supplied artwork in Resources/icon-source
+#   PERCH_ICON=drawn              the Core Graphics drawing in make-icon.swift
+# PERCH_ICON_PLATE=dark (default) | light | none chooses the backing plate for faceted.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+SOURCE="${PERCH_ICON:-faceted}"
+PLATE="${PERCH_ICON_PLATE:-dark}"
+ARTWORK="Resources/icon-source/perch-faceted.png"
+
 ICONSET="$(mktemp -d)/Perch.iconset"
 mkdir -p "$ICONSET"
 
-# iconutil expects exactly these names.
 render() {
-    swift scripts/icon/make-icon.swift "$ICONSET/icon_$2.png" "$1" >/dev/null
+    local size="$1" name="$2"
+    case "$SOURCE" in
+        faceted)
+            swift scripts/icon/compose-icon.swift "$ARTWORK" "$ICONSET/icon_$name.png" "$size" "$PLATE" >/dev/null
+            ;;
+        drawn)
+            swift scripts/icon/make-icon.swift "$ICONSET/icon_$name.png" "$size" >/dev/null
+            ;;
+        *)
+            printf 'unknown PERCH_ICON: %s\n' "$SOURCE" >&2
+            exit 2
+            ;;
+    esac
 }
+
+# iconutil expects exactly these names.
 render 16    16x16
 render 32    16x16@2x
 render 32    32x32
@@ -24,4 +46,4 @@ render 1024  512x512@2x
 
 iconutil --convert icns "$ICONSET" --output Resources/Perch.icns
 rm -rf "$(dirname "$ICONSET")"
-printf 'wrote Resources/Perch.icns (%s)\n' "$(du -h Resources/Perch.icns | cut -f1)"
+printf 'wrote Resources/Perch.icns from %s (%s)\n' "$SOURCE" "$(du -h Resources/Perch.icns | cut -f1)"

@@ -19,10 +19,18 @@ for the full design and
 [`docs/plans/2026-09-09-perch-milestone-1.md`](docs/plans/2026-09-09-perch-milestone-1.md)
 for the current plan.
 
-The icon is a perch — the fish, not the verb. It is drawn in code
-(`scripts/icon/make-icon.swift`) rather than stored as artwork, so it can be changed by
-editing geometry and reviewed as a diff; `make icon` re-renders every size and packs the
-`.icns`.
+The icon is a perch — the fish, not the verb. `make icon` re-renders every size and
+packs the `.icns` from one of two sources:
+
+| `PERCH_ICON` | Source |
+|---|---|
+| `faceted` (default) | the artwork in `Resources/icon-source/perch-faceted.png` |
+| `drawn` | the Core Graphics drawing in `scripts/icon/make-icon.swift` |
+
+`PERCH_ICON_PLATE=light` swaps the deep-water plate for a pale one. The artwork arrives
+on a white background, which is removed by flooding inwards from the border rather than
+keying out white — the fish uses white as an internal stroke too, and keying would punch
+holes in it.
 
 ## Requirements
 
