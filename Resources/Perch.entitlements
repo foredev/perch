@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Perch is not sandboxed: it reads user-chosen certificate and key files from
+	  arbitrary paths and connects to arbitrary hosts.
+
+	  Deliberately absent: keychain-access-groups. It is a restricted entitlement
+	  requiring a team-prefixed group and a provisioning profile, so an ad-hoc
+	  signed build carrying it is refused by launchd ("Launchd job spawn failed").
+	  An unsandboxed app reaches the default login keychain without it.
+	-->
+	<key>com.apple.security.network.client</key>
+	<true/>
+</dict>
+</plist>
