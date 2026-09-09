@@ -28,6 +28,8 @@ check "code signature verifies"      "codesign --verify --deep --strict '$APP'"
 check "hardened runtime enabled"     "codesign -d --verbose=4 '$APP' 2>&1 | grep 'flags=.*runtime'"
 check "no secrets in bundle"         "! grep -rl 'hunter2' '$APP'"
 check "no restricted entitlements"   "! codesign -d --entitlements - '$APP' 2>&1 | grep keychain-access-groups"
+check "icon is in the bundle"        "[ -s '$APP/Contents/Resources/Perch.icns' ]"
+check "Info.plist names the icon"    "[ \"\$(plutil -extract CFBundleIconFile raw '$APP/Contents/Info.plist')\" = 'Perch' ]"
 
 # A bundle can sign cleanly and still be refused by launchd, so actually launch it.
 printf 'Launching bundle:\n'

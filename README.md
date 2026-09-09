@@ -19,6 +19,11 @@ for the full design and
 [`docs/plans/2026-09-09-perch-milestone-1.md`](docs/plans/2026-09-09-perch-milestone-1.md)
 for the current plan.
 
+The icon is a perch — the fish, not the verb. It is drawn in code
+(`scripts/icon/make-icon.swift`) rather than stored as artwork, so it can be changed by
+editing geometry and reviewed as a diff; `make icon` re-renders every size and packs the
+`.icns`.
+
 ## Requirements
 
 - macOS 15 or later, Apple silicon
@@ -31,6 +36,7 @@ make test          # run the test suite
 make bench         # throughput guards, release build, prints the figures
 make run           # run from the terminal, unbundled
 make app           # build dist/Perch.app (ad-hoc signed)
+make icon          # regenerate the app icon
 make bundle-test   # build the bundle and verify it launches
 make check         # both test suites
 open dist/Perch.app
@@ -50,6 +56,7 @@ step.
 | `Tests/PerchCoreTests` | Unit tests, runnable with `swift test` on a bare machine. |
 | `Tests/scripts` | Shell tests for the bundle. |
 | `scripts/build-app.sh` | Assembles and signs `dist/Perch.app`. |
+| `scripts/icon/` | Draws the app icon; `make icon` regenerates `Resources/Perch.icns`. |
 | `scripts/ui/` | Tools to drive and measure the running app; see its README. |
 
 Logic lives in `PerchCore` so behaviour is verifiable from the terminal without

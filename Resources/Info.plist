@@ -8,6 +8,10 @@
 	<string>Perch</string>
 	<key>CFBundleExecutable</key>
 	<string>Perch</string>
+	<key>CFBundleIconFile</key>
+	<string>Perch</string>
+	<key>CFBundleIconName</key>
+	<string>Perch</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.fore.Perch</string>
 	<key>CFBundlePackageType</key>

@@ -10,6 +10,9 @@ test: ## Run the PerchCore test suite
 run: ## Build and run Perch from the terminal (no bundle)
 	swift run Perch
 
+icon: ## Regenerate Resources/Perch.icns from scripts/icon/make-icon.swift
+	./scripts/icon/build-icns.sh
+
 app: ## Build dist/Perch.app, ad-hoc signed
 	./scripts/build-app.sh
 
