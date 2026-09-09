@@ -1,0 +1,172 @@
+import Foundation
+import Testing
+@testable import PerchCore
+
+/// The real NWPathMonitor would fire during tests and trigger reconnects of its own.
+private struct StubNetworkMonitor: NetworkPathMonitoring {
+    func start(onChange: @escaping @Sendable (Bool) -> Void) {}
+    func stop() {}
+}
+
+@Suite @MainActor final class AppModelTests {
+    let directory: URL
+    let secrets = InMemorySecretStore()
+    let model: AppModel
+
+    init() throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PerchTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        model = AppModel(
+            profileStore: ProfileStore(directory: directory),
+            secrets: secrets,
+            backoff: BackoffPolicy(base: 0.1, factor: 2, cap: 0.3, jitterFraction: 0),
+            networkMonitor: StubNetworkMonitor()
+        )
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    @Test func startsEmptyOnFirstLaunch() {
+        #expect(model.profiles.isEmpty)
+        #expect(model.selectedProfileID == nil)
+    }
+
+    @Test func addingAProfilePersistsItAndSelectsIt() throws {
+        let profile = BrokerProfile(name: "local", host: "localhost")
+
+        try model.save(profile, password: nil)
+
+        #expect(model.profiles.map(\.id) == [profile.id])
+        #expect(model.selectedProfileID == profile.id)
+        // A second model over the same directory must see it.
+        let reloaded = AppModel(profileStore: ProfileStore(directory: directory), secrets: secrets)
+        #expect(reloaded.profiles.map(\.name) == ["local"])
+    }
+
+    @Test func savingAPasswordPutsItInTheSecretStoreNotTheProfile() throws {
+        let profile = BrokerProfile(name: "auth", host: "localhost", username: "admin")
+
+        try model.save(profile, password: "hunter2")
+
+        let stored = try secrets.secret(for: SecretKey(profileID: profile.id, kind: .password))
+        #expect(stored == "hunter2")
+        let text = try String(contentsOf: ProfileStore(directory: directory).fileURL, encoding: .utf8)
+        #expect(!text.contains("hunter2"))
+    }
+
+    @Test func editingAProfileReplacesItInPlace() throws {
+        var profile = BrokerProfile(name: "before", host: "localhost")
+        try model.save(profile, password: nil)
+
+        profile.name = "after"
+        profile.port = 8883
+        try model.save(profile, password: nil)
+
+        #expect(model.profiles.count == 1)
+        #expect(model.profiles.first?.name == "after")
+        #expect(model.profiles.first?.port == 8883)
+    }
+
+    @Test func selectionSurvivesARename() throws {
+        var profile = BrokerProfile(name: "before", host: "localhost")
+        try model.save(profile, password: nil)
+
+        profile.name = "renamed"
+        try model.save(profile, password: nil)
+
+        #expect(model.selectedProfileID == profile.id)
+    }
+
+    @Test func deletingAProfileRemovesItsSecrets() throws {
+        let profile = BrokerProfile(name: "doomed", host: "localhost", username: "admin")
+        try model.save(profile, password: "hunter2")
+
+        try model.delete(profile.id)
+
+        #expect(model.profiles.isEmpty)
+        #expect(model.selectedProfileID == nil)
+        // No orphaned Keychain items for a profile that no longer exists.
+        #expect(try secrets.secret(for: SecretKey(profileID: profile.id, kind: .password)) == nil)
+    }
+
+    @Test func deletingOneProfileSelectsAnother() throws {
+        let first = BrokerProfile(name: "first", host: "a")
+        let second = BrokerProfile(name: "second", host: "b")
+        try model.save(first, password: nil)
+        try model.save(second, password: nil)
+
+        try model.delete(second.id)
+
+        #expect(model.selectedProfileID == first.id)
+    }
+
+    @Test func aFailingConnectionKeepsRetryingByItself() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+
+        await model.connect(profile.id)
+        try await Task.sleep(for: .milliseconds(800))
+
+        // App connections retry on their own; the user should not have to click again.
+        let attempts = model.events(for: profile.id).filter { $0.kind == .connecting }.count
+        #expect(attempts >= 2)
+    }
+
+    @Test func connectingCreatesExactlyOneConnectionPerProfile() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+
+        await model.connect(profile.id)
+        await model.connect(profile.id)
+
+        #expect(model.connectionCount == 1)
+    }
+
+    @Test func stateForAnUnconnectedProfileIsDisconnected() throws {
+        let profile = BrokerProfile(name: "idle", host: "localhost")
+        try model.save(profile, password: nil)
+
+        #expect(model.state(for: profile.id) == .disconnected)
+    }
+
+    @Test func aFailedConnectionSurfacesItsStateAndEvents() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+
+        await model.connect(profile.id)
+
+        // The UI reads state and events from the model, so they must arrive there.
+        // Auto-reconnect is on for app connections, so the state passes through .failed
+        // into .reconnecting; asserting on .failed alone would be a race.
+        var settled = false
+        for _ in 0..<40 {
+            switch model.state(for: profile.id) {
+            case .failed, .reconnecting: settled = true
+            default: break
+            }
+            if settled { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(settled)
+        #expect(model.state(for: profile.id).isConnected == false)
+
+        let failure = model.events(for: profile.id).first { $0.severity == .error }
+        #expect(failure != nil)
+        // The reason must reach the UI, not just a generic label.
+        #expect(failure?.message.count ?? 0 > "Connection failed: ".count)
+    }
+
+    @Test func deletingAConnectedProfileTearsItsConnectionDown() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+        await model.connect(profile.id)
+
+        try model.delete(profile.id)
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(model.connectionCount == 0)
+    }
+}

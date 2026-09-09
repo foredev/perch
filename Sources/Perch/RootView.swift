@@ -2,13 +2,15 @@ import PerchCore
 import SwiftUI
 
 struct RootView: View {
+    let model: AppModel
     @Binding var layout: LayoutState
+    @State private var editing: EditorTarget?
     /// Width the tree pane had when the current divider drag began.
     @State private var dragStartWidth: Double?
 
     var body: some View {
         NavigationSplitView(columnVisibility: sidebarVisibility) {
-            ConnectionsSidebar()
+            ConnectionsSidebar(model: model, editing: $editing)
                 .navigationSplitViewColumnWidth(
                     min: layout.sidebar.minimumWidth,
                     ideal: layout.sidebar.currentWidth,
@@ -37,11 +39,14 @@ struct RootView: View {
                     onEnded: { dragStartWidth = nil }
                 )
 
-                MessagePane()
+                MessagePane(model: model)
                     .frame(minWidth: 360, maxWidth: .infinity)
             }
         }
         .navigationTitle("Perch")
+        .sheet(item: $editing) { target in
+            BrokerEditor(model: model, existing: target.profile)
+        }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -111,29 +116,27 @@ struct CollapsedRail: View {
     }
 }
 
-struct ConnectionsSidebar: View {
-    var body: some View {
-        List {
-            Section("Connections") {
-                Text("No brokers yet").foregroundStyle(.secondary)
-            }
-            Section("Subscriptions") {
-                Text("No subscriptions").foregroundStyle(.secondary)
-            }
-        }
-        .listStyle(.sidebar)
-    }
-}
-
 struct TopicTreePane: View {
     var body: some View {
         Placeholder(icon: "list.bullet.indent", title: "Topic tree", detail: "Connect to a broker to browse topics.")
     }
 }
 
+/// Until the message stream arrives in Milestone 3, this pane shows the selected
+/// connection's event log.
 struct MessagePane: View {
+    let model: AppModel
+
     var body: some View {
-        Placeholder(icon: "waveform", title: "No messages", detail: "Subscribe to a topic filter to see traffic.")
+        if let id = model.selectedProfileID {
+            EventLogView(model: model, profileID: id)
+        } else {
+            Placeholder(
+                icon: "point.3.connected.trianglepath.dotted",
+                title: "No broker selected",
+                detail: "Add a broker to get started."
+            )
+        }
     }
 }
 

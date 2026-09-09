@@ -7,6 +7,7 @@ struct PerchApp: App {
     /// separate @State copy and restored it in onAppear, which lost the saved layout on
     /// relaunch: the default value was written back before the restore ran.
     @AppStorage("layout.v1") private var storedLayout: String = ""
+    @State private var model = AppModel()
 
     private var layout: Binding<LayoutState> {
         Binding(
@@ -17,7 +18,7 @@ struct PerchApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(layout: layout)
+            RootView(model: model, layout: layout)
         }
         .defaultSize(width: 1_280, height: 800)
         .commands {

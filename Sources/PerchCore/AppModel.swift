@@ -1,0 +1,192 @@
+import Foundation
+import Observation
+
+/// UI-facing state: the profile list, which one is selected, and the live connections.
+///
+/// Main-actor bound and `@Observable` so SwiftUI reads it directly, while the connections
+/// themselves stay actors doing their work off the main thread.
+@MainActor
+@Observable
+public final class AppModel {
+    public private(set) var profiles: [BrokerProfile] = []
+    public var selectedProfileID: UUID?
+    /// Surfaced so the UI can show a load or save problem instead of failing silently.
+    public private(set) var lastError: String?
+
+    private let profileStore: ProfileStore
+    private let secrets: any SecretStore
+    private let backoff: BackoffPolicy
+    private var connections: [UUID: BrokerConnection] = [:]
+    private var states: [UUID: ConnectionState] = [:]
+    private var eventLogs: [UUID: EventLog] = [:]
+    private var observers: [UUID: [Task<Void, Never>]] = [:]
+    private let networkMonitor: any NetworkPathMonitoring
+
+    public init(
+        profileStore: ProfileStore = ProfileStore(),
+        secrets: any SecretStore = KeychainSecretStore(),
+        backoff: BackoffPolicy = .default,
+        networkMonitor: any NetworkPathMonitoring = NetworkMonitor()
+    ) {
+        self.profileStore = profileStore
+        self.secrets = secrets
+        self.backoff = backoff
+        self.networkMonitor = networkMonitor
+        reload()
+        startWatchingNetwork()
+    }
+
+    public var connectionCount: Int { connections.count }
+
+    public var selectedProfile: BrokerProfile? {
+        profiles.first { $0.id == selectedProfileID }
+    }
+
+    // MARK: - Profiles
+
+    public func reload() {
+        do {
+            profiles = try profileStore.load()
+            lastError = nil
+        } catch {
+            // Keep whatever is in memory and tell the user; discarding profiles because one
+            // file is malformed would be worse than showing the error.
+            lastError = error.localizedDescription
+        }
+    }
+
+    /// Saves a new or edited profile. The password goes to the secret store, never the file.
+    public func save(_ profile: BrokerProfile, password: String?) throws {
+        if let index = profiles.firstIndex(where: { $0.id == profile.id }) {
+            profiles[index] = profile
+        } else {
+            profiles.append(profile)
+        }
+        selectedProfileID = profile.id
+
+        if let password {
+            try secrets.setSecret(
+                password.isEmpty ? nil : password,
+                for: SecretKey(profileID: profile.id, kind: .password)
+            )
+        }
+        try profileStore.save(profiles)
+
+        if let connection = connections[profile.id] {
+            Task { await connection.update(profile: profile) }
+        }
+    }
+
+    public func delete(_ id: UUID) throws {
+        profiles.removeAll { $0.id == id }
+        if selectedProfileID == id {
+            selectedProfileID = profiles.first?.id
+        }
+
+        // Leaving secrets behind would orphan Keychain items for profiles that no longer exist.
+        for kind in SecretKey.Kind.allCases {
+            try? secrets.setSecret(nil, for: SecretKey(profileID: id, kind: kind))
+        }
+        tearDown(id)
+        try profileStore.save(profiles)
+    }
+
+    public func password(for id: UUID) -> String? {
+        try? secrets.secret(for: SecretKey(profileID: id, kind: .password))
+    }
+
+    // MARK: - Connections
+
+    public func state(for id: UUID) -> ConnectionState {
+        states[id] ?? .disconnected
+    }
+
+    public func events(for id: UUID) -> [ConnectionEvent] {
+        eventLogs[id]?.events ?? []
+    }
+
+    public func droppedEventCount(for id: UUID) -> Int {
+        eventLogs[id]?.droppedCount ?? 0
+    }
+
+    public func connect(_ id: UUID) async {
+        guard let profile = profiles.first(where: { $0.id == id }) else { return }
+
+        let connection: BrokerConnection
+        if let existing = connections[id] {
+            connection = existing
+        } else {
+            connection = BrokerConnection(profile: profile, secrets: secrets, backoff: backoff)
+            connections[id] = connection
+            eventLogs[id] = EventLog()
+            observe(connection, id: id)
+            await connection.setAutoReconnect(true)
+        }
+        await connection.connect()
+    }
+
+    public func disconnect(_ id: UUID) async {
+        guard let connection = connections[id] else { return }
+        await connection.disconnect()
+    }
+
+    public func subscribe(_ id: UUID) async {
+        guard let connection = connections[id],
+              let profile = profiles.first(where: { $0.id == id })
+        else { return }
+        do {
+            try await connection.subscribe(profile.subscriptions.filter { !$0.isMuted })
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    public func publish(_ publish: SavedPublish, on id: UUID) async {
+        guard let connection = connections[id] else {
+            lastError = "Not connected"
+            return
+        }
+        do {
+            try await connection.publish(publish)
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    // MARK: - Internals
+
+    private func observe(_ connection: BrokerConnection, id: UUID) {
+        let stateTask = Task { [weak self] in
+            for await state in await connection.states() {
+                await MainActor.run { self?.states[id] = state }
+            }
+        }
+        let eventTask = Task { [weak self] in
+            for await event in await connection.events() {
+                await MainActor.run { self?.eventLogs[id, default: EventLog()].append(event) }
+            }
+        }
+        observers[id] = [stateTask, eventTask]
+    }
+
+    private func tearDown(_ id: UUID) {
+        observers[id]?.forEach { $0.cancel() }
+        observers[id] = nil
+        states[id] = nil
+        eventLogs[id] = nil
+        if let connection = connections.removeValue(forKey: id) {
+            Task { await connection.disconnect() }
+        }
+    }
+
+    private func startWatchingNetwork() {
+        networkMonitor.start { [weak self] satisfied in
+            Task { @MainActor in
+                guard let self else { return }
+                for connection in self.connections.values {
+                    await connection.networkPathChanged(satisfied: satisfied)
+                }
+            }
+        }
+    }
+}
