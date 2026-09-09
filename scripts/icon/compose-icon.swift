@@ -184,13 +184,47 @@ let cleaned = pixels.withUnsafeMutableBytes { buffer -> CGImage in
     )!
     return context.makeImage()!
 }
-// The buffer is bottom-up relative to the crop rectangle measured in image coordinates.
-let cropped = cleaned.cropping(to: CGRect(
+// Both the pixel scan above and CGImage.cropping(to:) measure y downwards from the top,
+// so minY is used directly. Converting to bottom-up coordinates here shifted the crop
+// window down the height of the empty margin and sliced the dorsal fin's crest off.
+let contentBounds = CGRect(
     x: CGFloat(minX),
-    y: CGFloat(height - 1 - maxY),
+    y: CGFloat(minY),
     width: CGFloat(maxX - minX + 1),
     height: CGFloat(maxY - minY + 1)
-))!
+)
+let cropped = cleaned.cropping(to: contentBounds)!
+
+// Self-check: the crop rectangle was computed as the content's bounding box, so the
+// cropped image's own content must fill it. When the rectangle was built in bottom-up
+// coordinates the window sat lower than the content, leaving empty rows at one end and
+// slicing the dorsal fin's crest off at the other — this catches exactly that.
+do {
+    var probe = [UInt8](repeating: 0, count: cropped.width * cropped.height * 4)
+    probe.withUnsafeMutableBytes { bytes in
+        CGContext(
+            data: bytes.baseAddress, width: cropped.width, height: cropped.height,
+            bitsPerComponent: 8, bytesPerRow: cropped.width * 4, space: rgb,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
+    }
+    var top = cropped.height, bottom = 0, left = cropped.width, right = 0
+    for y in 0..<cropped.height {
+        for x in 0..<cropped.width where probe[(y * cropped.width + x) * 4 + 3] > 24 {
+            top = min(top, y); bottom = max(bottom, y)
+            left = min(left, x); right = max(right, x)
+        }
+    }
+    let verticalFill = Double(bottom - top + 1) / Double(cropped.height)
+    let horizontalFill = Double(right - left + 1) / Double(cropped.width)
+    guard verticalFill > 0.98, horizontalFill > 0.98 else {
+        print(String(format: "artwork is being clipped: content fills %.0f%% x %.0f%% of the crop",
+                     horizontalFill * 100, verticalFill * 100))
+        exit(1)
+    }
+    print(String(format: "self-check: crop matches content (%.0f%% x %.0f%%)",
+                 horizontalFill * 100, verticalFill * 100))
+}
 
 // MARK: - Draw the plate and place the fish on it
 
@@ -298,10 +332,7 @@ func place(_ image: CGImage, in rect: CGRect) {
 
 if wantsHalo {
     // Cropped to the same bounds as the artwork so the two line up exactly.
-    let grown = haloImage(radius: 9).cropping(to: CGRect(
-        x: CGFloat(minX), y: CGFloat(height - 1 - maxY),
-        width: CGFloat(maxX - minX + 1), height: CGFloat(maxY - minY + 1)
-    ))!
+    let grown = haloImage(radius: 9).cropping(to: contentBounds)!
     place(grown, in: CGRect(origin: origin, size: drawn))
 }
 
@@ -316,9 +347,9 @@ if mirrored {
     canvas.draw(cropped, in: CGRect(origin: origin, size: drawn))
 }
 
-// MARK: - Write it out
-
 guard let composed = canvas.makeImage() else { exit(1) }
+
+
 let finalImage: CGImage
 if size != side {
     let scaled = CGContext(
