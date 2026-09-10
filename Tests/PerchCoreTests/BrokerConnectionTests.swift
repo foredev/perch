@@ -195,6 +195,86 @@ final class CountingSecrets: SecretStore, @unchecked Sendable {
         #expect(failures.isEmpty, "recorded \(failures.map(\.message))")
     }
 
+    @Test func overlappingConnectsShutDownEveryClientTheyCreate() async throws {
+        // What happens on wake: a connect is in flight when the network path changes and
+        // triggers a reconnect. mqtt-nio traps in deinit if a client is deallocated
+        // without shutdown, so every client created here must be shut down — otherwise
+        // the app dies later, when the channel that still holds it finally closes.
+        let connection = connection(BrokerProfile(
+            name: "waking",
+            host: "127.0.0.1",
+            port: 1,
+            connectTimeout: 1
+        ))
+        await connection.setAutoReconnect(true)
+
+        async let first: Void = connection.connect()
+        try await Task.sleep(for: .milliseconds(40))
+        await connection.networkPathChanged(satisfied: true)
+        async let second: Void = connection.connect()
+        _ = await (first, second)
+
+        await connection.disconnect()
+        try await Task.sleep(for: .milliseconds(600))
+
+        let created = await connection.clientsCreated
+        let shutDown = await connection.clientsShutDown
+        #expect(created > 0)
+        #expect(created == shutDown, "created \(created) clients but shut down \(shutDown)")
+    }
+
+    @Test func aSleepWakeCycleLeavesNoClientBehind() async throws {
+        // The reported crash: laptop asleep, opened, app dies within seconds. On wake the
+        // path monitor reports the network back and reconnects while the previous attempt
+        // is still unwinding.
+        let connection = connection(BrokerProfile(
+            name: "sleeper",
+            host: "127.0.0.1",
+            port: 1,
+            connectTimeout: 1
+        ))
+        await connection.setAutoReconnect(true)
+        await connection.connect()
+
+        // Going to sleep, then waking.
+        await connection.networkPathChanged(satisfied: false)
+        try await Task.sleep(for: .milliseconds(30))
+        await connection.networkPathChanged(satisfied: true)
+        try await Task.sleep(for: .milliseconds(400))
+
+        await connection.disconnect()
+        try await Task.sleep(for: .milliseconds(400))
+
+        let created = await connection.clientsCreated
+        let shutDown = await connection.clientsShutDown
+        #expect(created > 1, "expected a reconnect attempt, saw \(created) clients")
+        #expect(created == shutDown, "created \(created) clients but shut down \(shutDown)")
+    }
+
+    @Test func repeatedWakeUpsDoNotAccumulateClients() async throws {
+        let connection = connection(BrokerProfile(
+            name: "flapping",
+            host: "127.0.0.1",
+            port: 1,
+            connectTimeout: 0.4
+        ))
+        await connection.setAutoReconnect(true)
+        await connection.connect()
+
+        for _ in 0..<5 {
+            await connection.networkPathChanged(satisfied: false)
+            await connection.networkPathChanged(satisfied: true)
+            try await Task.sleep(for: .milliseconds(60))
+        }
+
+        await connection.disconnect()
+        try await Task.sleep(for: .milliseconds(600))
+
+        let created = await connection.clientsCreated
+        let shutDown = await connection.clientsShutDown
+        #expect(created == shutDown, "created \(created) clients but shut down \(shutDown)")
+    }
+
     @Test func publishingWhileDisconnectedThrows() async {
         let connection = connection(deadProfile())
 

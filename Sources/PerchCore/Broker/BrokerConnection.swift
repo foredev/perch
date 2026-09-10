@@ -39,14 +39,24 @@ public actor BrokerConnection {
     /// Nil until the first path report, so an initial "satisfied" is not treated as a change.
     private var lastKnownPathSatisfied: Bool?
 
+    /// Counts every client this connection creates and every one it shuts down. mqtt-nio
+    /// traps in deinit if a client is deallocated without shutdown, so these must match.
+    private(set) var clientsCreated = 0
+    private(set) var clientsShutDown = 0
+    /// Every client created and not yet shut down, keyed by identity.
+    private var liveClients: [ObjectIdentifier: MQTTClient] = [:]
+    /// Bumped per connect attempt, so a stale attempt cannot act on behalf of a newer one.
+    private var clientGeneration = 0
+
     private var stateContinuations: [UUID: AsyncStream<ConnectionState>.Continuation] = [:]
     private var eventContinuations: [UUID: AsyncStream<ConnectionEvent>.Continuation] = [:]
 
     deinit {
-        // Last resort. Callers should disconnect first; without this a dropped connection
-        // would trap inside mqtt-nio's deinit instead of reporting anything useful.
-        if let client {
-            try? client.syncShutdownGracefully()
+        // Last resort, for a connection dropped without disconnecting. Async shutdown on a
+        // detached task rather than syncShutdownGracefully, which traps outright if it
+        // happens to run on an event loop thread.
+        for client in liveClients.values {
+            Task.detached { try? await client.shutdown() }
         }
     }
 
@@ -120,6 +130,9 @@ public actor BrokerConnection {
             return
         }
 
+        clientGeneration += 1
+        let generation = clientGeneration
+        clientsCreated += 1
         let client = MQTTClient(
             host: profile.host,
             port: profile.port,
@@ -128,6 +141,7 @@ public actor BrokerConnection {
             configuration: configuration
         )
         self.client = client
+        liveClients[ObjectIdentifier(client)] = client
 
         do {
             let sessionPresent: Bool
@@ -137,6 +151,14 @@ public actor BrokerConnection {
             } else {
                 sessionPresent = try await client.connect(cleanSession: profile.cleanStart, will: will())
             }
+            // A newer attempt may have started while this one was connecting — on wake,
+            // the network path change does exactly that. The stale attempt must not
+            // install itself as the current connection, and must take its own client with
+            // it.
+            guard generation == clientGeneration else {
+                await shutDown(client)
+                return
+            }
             attempt = 0
             record(.connected(sessionPresent: sessionPresent))
             transition(to: .connected(sessionPresent: sessionPresent))
@@ -144,9 +166,8 @@ public actor BrokerConnection {
             installPublishListener(for: client)
             await applyProfileSubscriptions()
         } catch {
-            // mqtt-nio traps if a client is deallocated without an explicit shutdown, so a
-            // failed client must be torn down here rather than left for deinit.
-            await tearDownClient()
+            await shutDown(client)
+            guard generation == clientGeneration else { return }
             fail(reason: description(of: error))
         }
     }
@@ -395,15 +416,43 @@ public actor BrokerConnection {
         if case .failed = state { attempt = max(attempt, carriedAttempt) }
     }
 
+    /// Shuts down every client this connection still owns.
+    ///
+    /// All of them, not just the current one: connect() suspends, and a reconnect running
+    /// during those suspensions installs a new client while an older attempt is still in
+    /// flight. Tracking only `self.client` left an older client owned by nothing but its
+    /// channel pipeline, and when that pipeline closed — on wake, when the system cancels
+    /// the connection — the client deallocated without shutdown and tripped mqtt-nio's
+    /// precondition, killing the app.
     private func tearDownClient() async {
-        guard let client else { return }
+        self.client = nil
+        for client in liveClients.values {
+            await shutDown(client)
+        }
+    }
+
+    /// Shuts one client down for good. Idempotent: the first caller to remove it from
+    /// `liveClients` does the work, so a teardown racing a failing connect cannot shut the
+    /// same client down twice, and neither can leave it unshut.
+    private func shutDown(_ client: MQTTClient) async {
+        guard liveClients.removeValue(forKey: ObjectIdentifier(client)) != nil else { return }
+        if self.client === client { self.client = nil }
         client.removeCloseListener(named: "perch.\(profile.id.uuidString)")
         client.removePublishListener(named: "perch.\(profile.id.uuidString)")
+
         if client.isActive() {
-            try? await client.disconnect()
+            // A polite DISCONNECT, but never at the cost of the shutdown: after a sleep
+            // the socket can be dead in a way that leaves this hanging, and a client that
+            // is never shut down is a crash waiting for its channel to close.
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { try? await client.disconnect() }
+                group.addTask { try? await Task.sleep(for: .seconds(2)) }
+                await group.next()
+                group.cancelAll()
+            }
         }
         try? await client.shutdown()
-        self.client = nil
+        clientsShutDown += 1
     }
 
     private func transition(to newState: ConnectionState) {
