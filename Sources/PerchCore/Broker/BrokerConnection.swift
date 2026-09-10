@@ -359,6 +359,10 @@ public actor BrokerConnection {
     }
 
     private func fail(reason: String) {
+        // A connect that was still in flight when disconnect() tore the client down
+        // reports "I/O on closed channel". That is the disconnect working, not the
+        // connection failing, and recording it would contradict what the user asked for.
+        guard !isDisconnecting else { return }
         record(.failed(reason: reason))
         transition(to: .failed(reason: reason))
         scheduleReconnectIfEnabled()

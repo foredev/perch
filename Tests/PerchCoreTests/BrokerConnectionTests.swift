@@ -173,6 +173,28 @@ final class CountingSecrets: SecretStore, @unchecked Sendable {
         }
     }
 
+    @Test func disconnectingDuringAConnectAttemptIsNotAFailure() async throws {
+        // Tearing the client down makes the in-flight connect throw "I/O on closed
+        // channel". That is the disconnect working, not the connection failing, and
+        // showing it as failed contradicts what the user just asked for.
+        let connection = connection(BrokerProfile(
+            name: "slow",
+            host: "127.0.0.1",
+            port: 1,
+            connectTimeout: 5
+        ))
+
+        let connecting = Task { await connection.connect() }
+        try await Task.sleep(for: .milliseconds(60))
+        await connection.disconnect()
+        _ = await connecting.value
+
+        let state = await connection.state
+        #expect(state == .disconnected, "ended as \(state)")
+        let failures = await connection.eventLog.events.filter { $0.severity == .error }
+        #expect(failures.isEmpty, "recorded \(failures.map(\.message))")
+    }
+
     @Test func publishingWhileDisconnectedThrows() async {
         let connection = connection(deadProfile())
 
