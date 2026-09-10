@@ -12,7 +12,8 @@ import Foundation
 // Usage: swift scripts/icon/compose-icon.swift <source.png> <output.png> [size] [plate] [flip]
 //   plate: dark (default) | light | none | mask (diagnostic: shows what was removed)
 //   flip:  flip (mirror horizontally) | asis (default)
-//   halo:  halo (pale outline behind the fish) | plain (default)
+//   halo:   halo (pale outline behind the fish) | plain (default)
+//   margin: points of clear plate around the fish (default 110)
 //
 // The halo exists because the artwork's outlines are dark teal and the water plate is
 // dark blue-teal: on the dark plate the dorsal fin's crest vanished into the background
@@ -29,6 +30,9 @@ let size = arguments.count > 3 ? Int(arguments[3]) ?? 1024 : 1024
 let plateStyle = arguments.count > 4 ? arguments[4] : "dark"
 let mirrored = arguments.count > 5 ? arguments[5] == "flip" : false
 let wantsHalo = arguments.count > 6 ? arguments[6] == "halo" : false
+// macOS applies its own mask over the icon, so artwork close to the plate's edge gets
+// trimmed. This leaves room for that, and for the halo, which sits outside the fish.
+let margin = arguments.count > 7 ? CGFloat(Double(arguments[7]) ?? 110) : 110
 
 let side = 1024
 let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -254,7 +258,6 @@ if plateStyle != "none" {
 }
 
 // Fit the fish inside the plate with a margin, preserving its aspect ratio.
-let margin: CGFloat = 76
 let available = plate.insetBy(dx: margin, dy: margin)
 let artwork = CGSize(width: CGFloat(cropped.width), height: CGFloat(cropped.height))
 let scale = min(available.width / artwork.width, available.height / artwork.height)

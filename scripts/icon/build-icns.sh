@@ -9,6 +9,8 @@
 # PERCH_ICON_HALO=halo|plain draws a pale outline behind the fish. On by default for the
 # dark plate, where the artwork's dark teal outlines would otherwise disappear into it --
 # which made the dorsal fin's crest look cut off flat.
+# PERCH_ICON_MARGIN sets the clear space around the fish, in points of a 1024 icon
+# (default 110). macOS masks the icon itself, so artwork near the plate edge is trimmed.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -16,6 +18,7 @@ cd "$(dirname "$0")/../.."
 SOURCE="${PERCH_ICON:-faceted}"
 PLATE="${PERCH_ICON_PLATE:-dark}"
 FLIP="${PERCH_ICON_FLIP:-flip}"
+MARGIN="${PERCH_ICON_MARGIN:-110}"
 if [ "$PLATE" = "dark" ]; then
     HALO="${PERCH_ICON_HALO:-halo}"
 else
@@ -30,7 +33,7 @@ render() {
     local size="$1" name="$2"
     case "$SOURCE" in
         faceted)
-            swift scripts/icon/compose-icon.swift "$ARTWORK" "$ICONSET/icon_$name.png" "$size" "$PLATE" "$FLIP" "$HALO" >/dev/null
+            swift scripts/icon/compose-icon.swift "$ARTWORK" "$ICONSET/icon_$name.png" "$size" "$PLATE" "$FLIP" "$HALO" "$MARGIN" >/dev/null
             ;;
         drawn)
             swift scripts/icon/make-icon.swift "$ICONSET/icon_$name.png" "$size" >/dev/null
@@ -56,5 +59,5 @@ render 1024  512x512@2x
 
 iconutil --convert icns "$ICONSET" --output Resources/Perch.icns
 rm -rf "$(dirname "$ICONSET")"
-printf 'wrote Resources/Perch.icns from %s (plate %s, %s, %s) (%s)\n' \
-    "$SOURCE" "$PLATE" "$FLIP" "$HALO" "$(du -h Resources/Perch.icns | cut -f1)"
+printf 'wrote Resources/Perch.icns from %s (plate %s, %s, %s, margin %s) (%s)\n' \
+    "$SOURCE" "$PLATE" "$FLIP" "$HALO" "$MARGIN" "$(du -h Resources/Perch.icns | cut -f1)"

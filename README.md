@@ -29,7 +29,9 @@ packs the `.icns` from one of two sources:
 
 Options: `PERCH_ICON_PLATE=light` swaps the deep-water plate for a pale one,
 `PERCH_ICON_FLIP=asis` stops the fish being mirrored, `PERCH_ICON_HALO=plain` drops the
-pale outline.
+pale outline, and `PERCH_ICON_MARGIN` sets the clear space around the fish in points of
+a 1024 icon (default 110 — macOS masks the icon itself, so artwork close to the plate
+edge is trimmed).
 
 Two details worth knowing if you change the artwork. Its white background is removed by
 flooding inwards from the border rather than by keying out white pixels — the fish uses
