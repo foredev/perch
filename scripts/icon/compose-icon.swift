@@ -230,6 +230,20 @@ do {
                  horizontalFill * 100, verticalFill * 100))
 }
 
+// The halo is grown outwards from the fish, so cropping to the fish's exact bounding box
+// slices it flat wherever the fish touches that box — which is all four sides, since the
+// box is defined by the fish's extremities. Both layers are therefore cropped to a
+// rectangle inflated by the halo's radius.
+let haloRadius = 9
+let bleed = CGFloat(haloRadius + 3)
+let drawBounds = CGRect(
+    x: max(0, contentBounds.minX - bleed),
+    y: max(0, contentBounds.minY - bleed),
+    width: min(CGFloat(width) - max(0, contentBounds.minX - bleed), contentBounds.width + bleed * 2),
+    height: min(CGFloat(height) - max(0, contentBounds.minY - bleed), contentBounds.height + bleed * 2)
+)
+let bleedArtwork = cleaned.cropping(to: drawBounds)!
+
 // MARK: - Draw the plate and place the fish on it
 
 let canvas = CGContext(
@@ -259,7 +273,7 @@ if plateStyle != "none" {
 
 // Fit the fish inside the plate with a margin, preserving its aspect ratio.
 let available = plate.insetBy(dx: margin, dy: margin)
-let artwork = CGSize(width: CGFloat(cropped.width), height: CGFloat(cropped.height))
+let artwork = CGSize(width: CGFloat(bleedArtwork.width), height: CGFloat(bleedArtwork.height))
 let scale = min(available.width / artwork.width, available.height / artwork.height)
 let drawn = CGSize(width: artwork.width * scale, height: artwork.height * scale)
 let origin = CGPoint(
@@ -334,21 +348,38 @@ func place(_ image: CGImage, in rect: CGRect) {
 }
 
 if wantsHalo {
-    // Cropped to the same bounds as the artwork so the two line up exactly.
-    let grown = haloImage(radius: 9).cropping(to: contentBounds)!
+    // Same bounds as the artwork layer, so the two line up exactly and the outline keeps
+    // an even width all the way round.
+    let grown = haloImage(radius: haloRadius).cropping(to: drawBounds)!
+
+    // Self-check: the halo must not reach the edge of its crop, or it is being sliced
+    // flat there — which is exactly what produced straight edges on all four sides.
+    var haloEdge = [UInt8](repeating: 0, count: grown.width * grown.height * 4)
+    haloEdge.withUnsafeMutableBytes { bytes in
+        CGContext(
+            data: bytes.baseAddress, width: grown.width, height: grown.height,
+            bitsPerComponent: 8, bytesPerRow: grown.width * 4, space: rgb,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!.draw(grown, in: CGRect(x: 0, y: 0, width: grown.width, height: grown.height))
+    }
+    func alpha(_ x: Int, _ y: Int) -> UInt8 { haloEdge[(y * grown.width + x) * 4 + 3] }
+    var touching = 0
+    for x in 0..<grown.width {
+        if alpha(x, 0) > 8 { touching += 1 }
+        if alpha(x, grown.height - 1) > 8 { touching += 1 }
+    }
+    for y in 0..<grown.height {
+        if alpha(0, y) > 8 { touching += 1 }
+        if alpha(grown.width - 1, y) > 8 { touching += 1 }
+    }
+    if touching > 0 {
+        print("the outline is clipped: \(touching) pixels of it reach the edge of the crop")
+        exit(1)
+    }
     place(grown, in: CGRect(origin: origin, size: drawn))
 }
 
-if mirrored {
-    // Mirror about the fish's own centre, so it swims the other way without moving.
-    canvas.saveGState()
-    canvas.translateBy(x: origin.x * 2 + drawn.width, y: 0)
-    canvas.scaleBy(x: -1, y: 1)
-    canvas.draw(cropped, in: CGRect(origin: origin, size: drawn))
-    canvas.restoreGState()
-} else {
-    canvas.draw(cropped, in: CGRect(origin: origin, size: drawn))
-}
+place(bleedArtwork, in: CGRect(origin: origin, size: drawn))
 
 guard let composed = canvas.makeImage() else { exit(1) }
 
