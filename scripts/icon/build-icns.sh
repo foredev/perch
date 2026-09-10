@@ -10,7 +10,8 @@
 # dark plate, where the artwork's dark teal outlines would otherwise disappear into it --
 # which made the dorsal fin's crest look cut off flat.
 # PERCH_ICON_MARGIN sets the clear space around the fish, in points of a 1024 icon
-# (default 110). macOS masks the icon itself, so artwork near the plate edge is trimmed.
+# (default 150). macOS masks the icon itself and darkens the plate edges, so artwork
+# close to the edge reads as cramped even when it is not actually clipped.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -18,7 +19,7 @@ cd "$(dirname "$0")/../.."
 SOURCE="${PERCH_ICON:-faceted}"
 PLATE="${PERCH_ICON_PLATE:-dark}"
 FLIP="${PERCH_ICON_FLIP:-flip}"
-MARGIN="${PERCH_ICON_MARGIN:-110}"
+MARGIN="${PERCH_ICON_MARGIN:-150}"
 if [ "$PLATE" = "dark" ]; then
     HALO="${PERCH_ICON_HALO:-halo}"
 else
