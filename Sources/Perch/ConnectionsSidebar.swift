@@ -9,7 +9,13 @@ struct ConnectionsSidebar: View {
     var body: some View {
         List(selection: Binding(
             get: { model.selectedProfileID },
-            set: { model.selectedProfileID = $0 }
+            // Only ever accept a broker's id. Rows further down the list carry their own
+            // identifiers, and a stray one here deselected the broker and blanked the
+            // whole window.
+            set: { candidate in
+                guard let candidate, model.profiles.contains(where: { $0.id == candidate }) else { return }
+                model.selectedProfileID = candidate
+            }
         )) {
             Section("Connections") {
                 if model.profiles.isEmpty {
@@ -40,6 +46,9 @@ struct ConnectionsSidebar: View {
                     }
                     SubscriptionField(model: model, profileID: profile.id)
                 }
+                // Subscriptions are not selectable: they are controls, not destinations,
+                // and letting the list select them stole the broker's selection.
+                .selectionDisabled()
             }
         }
         .listStyle(.sidebar)
@@ -157,7 +166,9 @@ struct SubscriptionRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .foregroundStyle(subscription.isMuted ? .secondary : .primary)
-                .help(subscription.isMuted ? "Muted — still subscribed, hidden from the stream" : subscription.filter)
+                .help(subscription.isMuted
+                      ? "Muted: still subscribed, hidden from the message stream"
+                      : subscription.filter)
             Spacer(minLength: 4)
             if isHovering {
                 Button {

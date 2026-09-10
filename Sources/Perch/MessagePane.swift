@@ -41,7 +41,17 @@ struct MessagePane: View {
 
     private var stream: MessageStream? {
         guard let store = model.store(for: profileID) else { return nil }
-        return MessageStream(store: store, filter: filter, rowLimit: Self.rowLimit)
+        return MessageStream(store: store, filter: effectiveFilter, rowLimit: Self.rowLimit)
+    }
+
+    /// The user's filter plus the profile's muted subscriptions. Kept separate from the
+    /// bound filter so muting does not appear as something the user typed.
+    private var effectiveFilter: MessageFilter {
+        var effective = filter
+        let subscriptions = model.profiles.first { $0.id == profileID }?.subscriptions ?? []
+        effective.mutedFilters = subscriptions.filter(\.isMuted).map(\.filter)
+        effective.audibleFilters = subscriptions.filter { !$0.isMuted }.map(\.filter)
+        return effective
     }
 
     var body: some View {

@@ -171,6 +171,51 @@ import Testing
         #expect(!filter.matches(message("fore/x", payload: "charging", retained: false), topicIndex: index))
     }
 
+    @Test func mutedFiltersHideTheirMessages() {
+        var filter = MessageFilter()
+        filter.mutedFilters = ["$SYS/#"]
+
+        #expect(!filter.matches(message("$SYS/broker/uptime"), topicIndex: index))
+        #expect(filter.matches(message("fore/tele/status"), topicIndex: index))
+    }
+
+    @Test func aMessageAlsoCoveredByAnAudibleFilterStaysVisible() {
+        // Overlapping subscriptions: muting the broad one must not hide traffic the user
+        // is watching through a narrower one.
+        var filter = MessageFilter()
+        filter.mutedFilters = ["fore/#"]
+        filter.audibleFilters = ["fore/tele/+/status"]
+
+        #expect(filter.matches(message("fore/tele/unit-7/status"), topicIndex: index))
+        #expect(!filter.matches(message("fore/cmd/reboot"), topicIndex: index))
+    }
+
+    @Test func mutingCountsAsAnActiveFilter() {
+        var filter = MessageFilter()
+        filter.mutedFilters = ["$SYS/#"]
+
+        // The bar should say the view is narrowed, or the counts look wrong.
+        #expect(filter.isActive)
+    }
+
+    @Test func noMutedFiltersHidesNothing() {
+        var filter = MessageFilter()
+        filter.audibleFilters = ["fore/#"]
+
+        #expect(filter.matches(message("anything/at/all"), topicIndex: index))
+        #expect(filter.isActive == false)
+    }
+
+    @Test func mutedFiltersCombineWithTheUsersOwnFilter() {
+        var filter = MessageFilter()
+        filter.mutedFilters = ["fore/noise/#"]
+        filter.searchText = "charging"
+
+        #expect(filter.matches(message("fore/tele/x", payload: "charging"), topicIndex: index))
+        #expect(!filter.matches(message("fore/noise/x", payload: "charging"), topicIndex: index))
+        #expect(!filter.matches(message("fore/tele/x", payload: "idle"), topicIndex: index))
+    }
+
     @Test func binaryPayloadIsSearchedAsHex() {
         var filter = MessageFilter()
         filter.searchText = "ff10"

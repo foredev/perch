@@ -153,17 +153,37 @@ final class BrokerIntegrationTests {
         #expect(await subscribedEvents(connection).count == 1)
     }
 
-    @Test func mutedSubscriptionsAreNotSentToTheBroker() async throws {
+    @Test func mutedSubscriptionsAreStillSentToTheBroker() async throws {
+        // The agreed behaviour is muting "without unsubscribing": the traffic keeps
+        // arriving and is hidden from the stream, so unmuting needs no round trip and the
+        // history has no hole in it. An earlier version of this test asserted the
+        // opposite and was wrong.
         let connection = connection(profile(
             name: "muted",
-            subscriptions: [Subscription(filter: "fore/quiet/#", qos: .atMostOnce, isMuted: true)]
+            subscriptions: [Subscription(filter: "fore/quiet/#", qos: .atLeastOnce, isMuted: true)]
         ))
         defer { Task { await connection.disconnect() } }
 
         await connection.connect()
+        #expect(await subscribedEvents(connection).count == 1)
 
-        // Muted means hidden from the stream, and there is nothing to hide if never subscribed.
-        #expect(await subscribedEvents(connection).isEmpty)
+        broker.publish(topic: "fore/quiet/thing", payload: "still arrives", qos: 1)
+
+        let store = await connection.store
+        for _ in 0..<40 where store.statistics.messageCount == 0 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(store.statistics.messageCount == 1)
+
+        // Hidden from the stream, but present in the store.
+        var filter = MessageFilter()
+        filter.mutedFilters = ["fore/quiet/#"]
+        let stream = MessageStream(store: store, filter: filter)
+        #expect(stream.rows().isEmpty)
+
+        // And visible again the moment it is unmuted, with no reconnect.
+        let unmuted = MessageStream(store: store, filter: MessageFilter())
+        #expect(unmuted.rows().count == 1)
     }
 
     @Test func subscriptionsAreReestablishedAfterAReconnect() async throws {

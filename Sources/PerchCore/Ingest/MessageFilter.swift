@@ -9,6 +9,13 @@ public struct MessageFilter: Sendable, Equatable {
     public var usesRegex: Bool = false
     public var allowedQoS: Set<QoS> = Set(QoS.allCases)
     public var retainedOnly: Bool = false
+    /// Topic filters whose traffic is hidden. Set from the profile's muted subscriptions
+    /// rather than typed by the user.
+    public var mutedFilters: [String] = []
+    /// The profile's subscriptions that are *not* muted. A message covered by one of
+    /// these stays visible even if a muted filter also matches it: muting a broad filter
+    /// must not hide traffic the user is watching through a narrower one.
+    public var audibleFilters: [String] = []
 
     public init() {}
 
@@ -17,6 +24,7 @@ public struct MessageFilter: Sendable, Equatable {
             || !searchText.isEmpty
             || retainedOnly
             || allowedQoS != Set(QoS.allCases)
+            || !mutedFilters.isEmpty
     }
 
     /// Non-nil when `usesRegex` is on and the pattern will not compile. Surfaced so a
@@ -37,6 +45,8 @@ public struct MessageFilter: Sendable, Equatable {
 
         let topic = topicIndex.topic(for: message.topicID) ?? ""
 
+        if !mutedFilters.isEmpty, isMuted(topic) { return false }
+
         if !topicFilter.isEmpty, !TopicFilter(topicFilter).matches(topic) {
             return false
         }
@@ -49,6 +59,12 @@ public struct MessageFilter: Sendable, Equatable {
             return haystacks.contains { $0.contains(regex) }
         }
         return haystacks.contains { $0.localizedCaseInsensitiveContains(searchText) }
+    }
+
+    /// A topic is muted when a muted filter covers it and no audible filter does.
+    private func isMuted(_ topic: String) -> Bool {
+        guard mutedFilters.contains(where: { TopicFilter($0).matches(topic) }) else { return false }
+        return !audibleFilters.contains(where: { TopicFilter($0).matches(topic) })
     }
 
     /// Text payloads are searched as text; anything else as hex, so binary payloads are

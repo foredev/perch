@@ -194,6 +194,15 @@ public final class AppModel {
         await refresh(id)
     }
 
+    /// The subscriptions to send to the broker for a profile.
+    ///
+    /// Muted ones are included: muting hides traffic from the stream, it does not
+    /// unsubscribe. Leaving them out meant a muted filter was silently dropped on the
+    /// next connect, so unmuting needed a round trip and history had a hole in it.
+    public func subscriptionsToApply(for id: UUID) -> [Subscription] {
+        profiles.first { $0.id == id }?.subscriptions.filter { !$0.filter.isEmpty } ?? []
+    }
+
     /// Manual resubscribe, for the Connection ▸ Resubscribe command. Normal connects do
     /// not need it.
     public func subscribe(_ id: UUID) async {
@@ -201,7 +210,7 @@ public final class AppModel {
               let profile = profiles.first(where: { $0.id == id })
         else { return }
         do {
-            try await connection.subscribe(profile.subscriptions.filter { !$0.isMuted })
+            try await connection.subscribe(subscriptionsToApply(for: id))
         } catch {
             lastError = error.localizedDescription
         }

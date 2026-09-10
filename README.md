@@ -128,8 +128,14 @@ Filters are validated as you add them — `fore/#/status` is refused with the re
 because `#` only means anything as the last level and most brokers close the connection
 over it rather than explaining.
 
-Hover a subscription to mute it (stays subscribed, hidden from the stream) or remove it
-(unsubscribes at the broker). Right-click to change its QoS.
+Hover a subscription to mute it or remove it (removing unsubscribes at the broker).
+Right-click to change its QoS.
+
+Muting hides that filter's traffic from the message stream without unsubscribing, so
+nothing is missed and unmuting needs no round trip to the broker. Messages still arrive
+and still appear in the topic tree — mute quiets the stream, it does not stop the feed.
+A message also covered by an unmuted filter stays visible, so muting a broad filter
+never hides traffic you are watching through a narrower one.
 
 ## Browsing topics
 
