@@ -101,17 +101,19 @@ struct MessagePane: View {
     @ViewBuilder
     private func messages(rows: [MessageRow]) -> some View {
         if let stream {
+            let detail = selection.flatMap { stream.detail(for: $0) }
             VSplitView {
                 StreamView(
                     model: model,
                     profileID: profileID,
                     filter: $filter,
                     selection: $selection,
-                    rows: rows
+                    rows: rows,
+                    selected: detail
                 )
                 .frame(minHeight: 160)
 
-                if let selection, let detail = stream.detail(for: selection) {
+                if let detail {
                     PayloadView(detail: detail)
                         .frame(minHeight: 140)
                 } else {

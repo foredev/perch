@@ -9,6 +9,8 @@ struct StreamView: View {
     @Binding var selection: UInt64?
     /// Rows are rebuilt when the model's coalesced statistics change, not per message.
     let rows: [MessageRow]
+    /// The selected message in full, for ⌘C. Already computed for the payload inspector.
+    let selected: MessageDetail?
 
     private static let timeFormat = Date.FormatStyle(date: .omitted, time: .standard)
         .secondFraction(.fractional(3))
@@ -58,6 +60,13 @@ struct StreamView: View {
         }
         .tableStyle(.inset)
         .font(.callout)
+        // A closure rather than .copyable: it runs when the user copies, so a megabyte
+        // payload is not re-encoded on every redraw. It also lights up Edit ▸ Copy
+        // whenever the table has focus, with no menu command of our own.
+        .onCopyCommand {
+            guard let selected else { return [] }
+            return [NSItemProvider(object: MessageJSON.encode(selected) as NSString)]
+        }
         .overlay {
             if rows.isEmpty {
                 emptyState
