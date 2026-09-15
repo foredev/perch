@@ -76,6 +76,16 @@ func destination(
     }
 }
 
+/// The drag payload. A wrapper rather than a `Transferable` conformance on `SidebarItem`
+/// itself, so PerchCore stays free of UI protocols.
+struct SidebarDragItem: Codable, Transferable {
+    let item: SidebarItem
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .perchSidebarItem)
+    }
+}
+
 /// Reads the pointer's position as well as the payload, which `dropDestination` does not
 /// offer: without the position there is no way to tell reordering from re-parenting.
 struct SidebarDropDelegate: DropDelegate {
@@ -112,29 +122,23 @@ struct SidebarDropDelegate: DropDelegate {
         // Bound out of the struct so the callback captures the action, not `self`.
         let action = perform
         provider.loadDataRepresentation(forTypeIdentifier: UTType.perchSidebarItem.identifier) { data, _ in
-            guard let data, let item = try? JSONDecoder().decode(SidebarItem.self, from: data) else { return }
-            Task { @MainActor in action(item, placement) }
+            guard let data,
+                  let payload = try? JSONDecoder().decode(SidebarDragItem.self, from: data)
+            else { return }
+            Task { @MainActor in action(payload.item, placement) }
         }
         return true
     }
 }
 
 extension View {
-    /// Makes a row draggable. `.ownProcess` visibility keeps the payload off the system
-    /// pasteboard, where a UUID pair would be meaningless to anything else anyway.
-    func sidebarDraggable(_ item: SidebarItem, label: String, onStart: @escaping () -> Void) -> some View {
-        onDrag {
-            onStart()
-            let provider = NSItemProvider()
-            provider.registerDataRepresentation(
-                forTypeIdentifier: UTType.perchSidebarItem.identifier,
-                visibility: .ownProcess
-            ) { completion in
-                completion((try? JSONEncoder().encode(item)) ?? Data(), nil)
-                return nil
-            }
-            return provider
-        } preview: {
+    /// Makes a row draggable.
+    ///
+    /// `draggable`, not `onDrag`. Measured against the running app: with `onDrag` on a
+    /// sidebar row, the first click selects and every click after it is swallowed by the
+    /// drag gesture, so the selection sticks on whichever broker was chosen first.
+    func sidebarDraggable(_ item: SidebarItem, label: String) -> some View {
+        draggable(SidebarDragItem(item: item)) {
             // The default preview is the whole row, which in a narrow sidebar drags a
             // near-invisible sliver of text around.
             Label(label, systemImage: item.isFolder ? "folder" : "point.3.connected.trianglepath.dotted")

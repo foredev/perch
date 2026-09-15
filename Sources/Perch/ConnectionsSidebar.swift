@@ -10,10 +10,6 @@ struct ConnectionsSidebar: View {
     let model: AppModel
     @Binding var editing: EditorTarget?
 
-    /// The item currently being dragged, remembered so a row can refuse to highlight
-    /// itself as its own drop target. The payload only arrives asynchronously, too late
-    /// to decide what to draw.
-    @State private var dragging: SidebarItem?
     @State private var indicator: DropPlacement?
     @State private var renaming: UUID?
     @State private var renameText = ""
@@ -30,6 +26,15 @@ struct ConnectionsSidebar: View {
             // Only ever accept a broker's id. Rows further down the list carry their own
             // identifiers, and a stray one here deselected the broker and blanked the
             // whole window.
+            //
+            // This guard is the only thing keeping folders, subscriptions and the drop
+            // strip out of the selection, and it has to stay that way. Marking rows
+            // unselectable with selectionDisabled instead left the list resolving a click
+            // through an index that skipped those rows, so a click landed on whatever row
+            // sat that many places further on: clicking a broker inside a folder selected
+            // a different broker entirely, and once the offsets lined up on an unselectable
+            // row the selection stopped moving at all. Anything this returns early on is a
+            // row the user cannot select, which is exactly what was wanted.
             set: { candidate in
                 guard let candidate, model.profiles.contains(where: { $0.id == candidate }) else { return }
                 model.selectedProfileID = candidate
@@ -39,14 +44,19 @@ struct ConnectionsSidebar: View {
                 if model.library.isEmpty {
                     Text("No brokers yet").foregroundStyle(.secondary)
                 }
-                ForEach(outline.rows) { row in
+                // Identified by the same UUID the rows are tagged with and the selection
+                // is typed as. SidebarRow's own Identifiable id is a SidebarItem, and a
+                // ForEach identity of one type under a selection of another leaves the
+                // list with two candidate keys for the same row.
+                ForEach(outline.rows, id: \.item.id) { row in
                     rowContent(row)
+                        .dropTarget(row: row, indicator: $indicator, perform: apply)
+                        .sidebarDraggable(row.item, label: row.name)
+                        // The whole row, indent gutter included, is the click target.
+                        .contentShape(Rectangle())
+                        // Outermost: a tag is a view trait, and the list reads it from the
+                        // row it is given.
                         .tag(row.item.id)
-                        // A folder is a label, not a destination: selecting one would have
-                        // to mean something for the panes on the right, and it does not.
-                        .selectionDisabled(row.isFolder)
-                        .dropTarget(row: row, dragging: dragging, indicator: $indicator, perform: apply)
-                        .sidebarDraggable(row.item, label: row.name) { dragging = row.item }
                 }
                 RootDropStrip(indicator: $indicator, perform: apply)
             }
@@ -62,9 +72,10 @@ struct ConnectionsSidebar: View {
                     }
                     SubscriptionField(model: model, profileID: profile.id)
                 }
-                // Subscriptions are not selectable: they are controls, not destinations,
-                // and letting the list select them stole the broker's selection.
-                .selectionDisabled()
+                // Subscriptions are controls, not destinations. Keeping them out of the
+                // selection is the binding's job, not selectionDisabled's — see the note
+                // on the List.
+                
             }
         }
         .listStyle(.sidebar)
@@ -164,7 +175,6 @@ struct ConnectionsSidebar: View {
     /// Applies a drop. Dropping into a collapsed folder opens it, so the row never simply
     /// disappears from under the pointer.
     private func apply(_ item: SidebarItem, _ placement: DropPlacement) {
-        dragging = nil
         guard let destination = destination(for: placement, dragging: item, in: outline) else { return }
         withAnimation(Self.disclosure) {
             guard model.move(item, into: destination.parent, before: destination.before) else { return }
@@ -281,7 +291,6 @@ struct RootDropStrip: View {
             }
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
-            .selectionDisabled()
             .onDrop(
                 of: [.perchSidebarItem],
                 delegate: SidebarDropDelegate(
@@ -300,27 +309,21 @@ extension View {
     /// pointer is, and rows are not all the same height — a broker row carries two lines.
     func dropTarget(
         row: SidebarRow,
-        dragging: SidebarItem?,
         indicator: Binding<DropPlacement?>,
         perform: @escaping @MainActor @Sendable (SidebarItem, DropPlacement) -> Void
     ) -> some View {
-        modifier(DropTargetModifier(row: row, dragging: dragging, indicator: indicator, perform: perform))
+        modifier(DropTargetModifier(row: row, indicator: indicator, perform: perform))
     }
 }
 
 private struct DropTargetModifier: ViewModifier {
     let row: SidebarRow
-    let dragging: SidebarItem?
     @Binding var indicator: DropPlacement?
     let perform: @MainActor @Sendable (SidebarItem, DropPlacement) -> Void
 
     @State private var height: CGFloat = 0
 
-    /// Suppressed while a row is being dragged over itself: an item cannot move relative
-    /// to where it already is, and the line saying it could is a lie.
-    private var shown: DropPlacement? {
-        dragging == row.item ? nil : indicator
-    }
+    private var shown: DropPlacement? { indicator }
 
     func body(content: Content) -> some View {
         content
