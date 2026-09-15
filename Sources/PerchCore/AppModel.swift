@@ -8,7 +8,8 @@ import Observation
 @MainActor
 @Observable
 public final class AppModel {
-    public private(set) var profiles: [BrokerProfile] = []
+    /// Folders and profiles together, because the grouping is part of what is persisted.
+    public private(set) var library = ConnectionLibrary()
     public var selectedProfileID: UUID?
     /// Surfaced so the UI can show a load or save problem instead of failing silently.
     public private(set) var lastError: String?
@@ -41,6 +42,9 @@ public final class AppModel {
 
     public var connectionCount: Int { connections.count }
 
+    public var profiles: [BrokerProfile] { library.profiles }
+    public var folders: [Folder] { library.folders }
+
     public var selectedProfile: BrokerProfile? {
         profiles.first { $0.id == selectedProfileID }
     }
@@ -49,7 +53,7 @@ public final class AppModel {
 
     public func reload() {
         do {
-            profiles = try profileStore.load()
+            library = try profileStore.loadLibrary()
             // Never leave the UI empty-handed when there is something to show, but do not
             // steal a selection the user has already made.
             if selectedProfileID == nil || !profiles.contains(where: { $0.id == selectedProfileID }) {
@@ -65,11 +69,7 @@ public final class AppModel {
 
     /// Saves a new or edited profile. The password goes to the secret store, never the file.
     public func save(_ profile: BrokerProfile, password: String?) throws {
-        if let index = profiles.firstIndex(where: { $0.id == profile.id }) {
-            profiles[index] = profile
-        } else {
-            profiles.append(profile)
-        }
+        library.upsert(profile)
         selectedProfileID = profile.id
 
         if let password {
@@ -78,7 +78,7 @@ public final class AppModel {
                 for: SecretKey(profileID: profile.id, kind: .password)
             )
         }
-        try profileStore.save(profiles)
+        try profileStore.save(library)
 
         if let connection = connections[profile.id] {
             Task { await connection.update(profile: profile) }
@@ -86,7 +86,7 @@ public final class AppModel {
     }
 
     public func delete(_ id: UUID) throws {
-        profiles.removeAll { $0.id == id }
+        library.removeProfile(id)
         if selectedProfileID == id {
             selectedProfileID = profiles.first?.id
         }
@@ -96,11 +96,64 @@ public final class AppModel {
             try? secrets.setSecret(nil, for: SecretKey(profileID: id, kind: kind))
         }
         tearDown(id)
-        try profileStore.save(profiles)
+        try profileStore.save(library)
     }
 
     public func password(for id: UUID) -> String? {
         try? secrets.secret(for: SecretKey(profileID: id, kind: .password))
+    }
+
+    // MARK: - Folders
+
+    /// Folders are optional grouping, so none of this throws the way saving a broker does.
+    /// A failed write is reported through `lastError` rather than interrupting a drag or a
+    /// disclosure click with an error the user cannot act on mid-gesture.
+
+    @discardableResult
+    public func addFolder(named name: String = Folder.untitled, in parent: UUID? = nil) -> Folder {
+        let folder = library.addFolder(named: name, in: parent)
+        persist()
+        return folder
+    }
+
+    public func renameFolder(_ id: UUID, to name: String) {
+        library.renameFolder(id, to: name)
+        persist()
+    }
+
+    /// Deletes the folder and nothing else: its contents move up to its parent.
+    public func deleteFolder(_ id: UUID) {
+        library.removeFolder(id)
+        persist()
+    }
+
+    public func setFolder(_ id: UUID, expanded: Bool) {
+        guard library.folder(id)?.isExpanded != expanded else { return }
+        library.setFolder(id, expanded: expanded)
+        persist()
+    }
+
+    public func folderID(for profileID: UUID) -> UUID? {
+        library.profile(profileID)?.folderID
+    }
+
+    /// Moves a folder or a profile. Returns false for a move the library refuses, so the
+    /// UI can leave the row where it was rather than animating a change that did not happen.
+    @discardableResult
+    public func move(_ item: SidebarItem, into parent: UUID?, before sibling: SidebarItem? = nil) -> Bool {
+        let previous = library
+        guard library.move(item, into: parent, before: sibling) else { return false }
+        if library != previous { persist() }
+        return true
+    }
+
+    private func persist() {
+        do {
+            try profileStore.save(library)
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
     }
 
     // MARK: - Connections

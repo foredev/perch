@@ -7,6 +7,10 @@ import Foundation
 public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
     public var id: UUID
     public var name: String
+    /// The folder this profile is filed under in the sidebar, or `nil` for the root.
+    /// Folders are optional: a profile that has never been filed carries no value here and
+    /// writes no key, so a library without folders produces the JSON it always did.
+    public var folderID: UUID?
     public var transport: Transport
     public var host: String
     public var port: Int
@@ -30,6 +34,7 @@ public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
     public init(
         id: UUID = UUID(),
         name: String,
+        folderID: UUID? = nil,
         transport: Transport = .tcp,
         host: String,
         port: Int? = nil,
@@ -48,6 +53,7 @@ public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
     ) {
         self.id = id
         self.name = name
+        self.folderID = folderID
         self.transport = transport
         self.host = host
         self.port = port ?? transport.defaultPort
@@ -80,7 +86,7 @@ public struct BrokerProfile: Codable, Sendable, Identifiable, Equatable {
 // and so `port` falls back to the default for its transport rather than zero.
 extension BrokerProfile {
     private enum CodingKeys: String, CodingKey {
-        case id, name, transport, host, port, clientID, version, username, tls
+        case id, name, folderID, transport, host, port, clientID, version, username, tls
         case cleanStart, keepAlive, connectTimeout, webSocketPath
         case sessionExpiry, lastWill, subscriptions, savedPublishes
     }
@@ -91,6 +97,7 @@ extension BrokerProfile {
         self.init(
             id: try container.decode(UUID.self, forKey: .id),
             name: try container.decode(String.self, forKey: .name),
+            folderID: try container.decodeIfPresent(UUID.self, forKey: .folderID),
             transport: transport,
             host: try container.decode(String.self, forKey: .host),
             port: try container.decodeIfPresent(Int.self, forKey: .port) ?? transport.defaultPort,

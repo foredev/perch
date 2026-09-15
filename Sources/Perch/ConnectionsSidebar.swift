@@ -2,9 +2,27 @@ import PerchCore
 import SwiftUI
 
 /// Broker list with live connection state, plus the selected profile's subscriptions.
+///
+/// Rows come from `ConnectionOutline`, which flattens the optional folder tree into one
+/// list. Folders never gain the selection — only a broker is a destination — so filing
+/// connections away cannot blank the window the way a stray selection once did.
 struct ConnectionsSidebar: View {
     let model: AppModel
     @Binding var editing: EditorTarget?
+
+    /// The item currently being dragged, remembered so a row can refuse to highlight
+    /// itself as its own drop target. The payload only arrives asynchronously, too late
+    /// to decide what to draw.
+    @State private var dragging: SidebarItem?
+    @State private var indicator: DropPlacement?
+    @State private var renaming: UUID?
+    @State private var renameText = ""
+
+    private var outline: ConnectionOutline { ConnectionOutline(library: model.library) }
+
+    /// Short enough not to slow anyone down, long enough to show where rows came from —
+    /// the same easing the panes collapse with.
+    private static let disclosure = Animation.easeOut(duration: 0.15)
 
     var body: some View {
         List(selection: Binding(
@@ -18,21 +36,19 @@ struct ConnectionsSidebar: View {
             }
         )) {
             Section("Connections") {
-                if model.profiles.isEmpty {
+                if model.library.isEmpty {
                     Text("No brokers yet").foregroundStyle(.secondary)
                 }
-                ForEach(model.profiles) { profile in
-                    BrokerRow(model: model, profile: profile)
-                        .tag(profile.id)
-                        .contextMenu {
-                            Button("Edit…") { editing = .existing(profile) }
-                            Button(model.state(for: profile.id).isConnected ? "Disconnect" : "Connect") {
-                                Task { await toggle(profile.id) }
-                            }
-                            Divider()
-                            Button("Delete", role: .destructive) { try? model.delete(profile.id) }
-                        }
+                ForEach(outline.rows) { row in
+                    rowContent(row)
+                        .tag(row.item.id)
+                        // A folder is a label, not a destination: selecting one would have
+                        // to mean something for the panes on the right, and it does not.
+                        .selectionDisabled(row.isFolder)
+                        .dropTarget(row: row, dragging: dragging, indicator: $indicator, perform: apply)
+                        .sidebarDraggable(row.item, label: row.name) { dragging = row.item }
                 }
+                RootDropStrip(indicator: $indicator, perform: apply)
             }
 
             if let profile = model.selectedProfile {
@@ -53,14 +69,24 @@ struct ConnectionsSidebar: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
-            HStack {
+            HStack(spacing: 10) {
                 Button {
-                    editing = .new
+                    editing = .new(in: nil)
                 } label: {
                     Label("Add Broker", systemImage: "plus")
                 }
                 .buttonStyle(.plain)
                 .help("Add a broker")
+
+                Button {
+                    newFolder(in: nil)
+                } label: {
+                    Label("New Folder", systemImage: "folder.badge.plus")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.plain)
+                .help("New folder — an optional group for connections")
+
                 Spacer()
             }
             .padding(8)
@@ -68,8 +94,267 @@ struct ConnectionsSidebar: View {
         }
     }
 
-    private func toggle(_ id: UUID) async {
-        await model.toggleConnection(id)
+    // MARK: - Rows
+
+    @ViewBuilder
+    private func rowContent(_ row: SidebarRow) -> some View {
+        if let profile = row.profile {
+            BrokerRow(model: model, profile: profile, depth: row.depth)
+                .contextMenu { brokerMenu(profile) }
+        } else {
+            FolderRow(
+                row: row,
+                isRenaming: renaming == row.item.id,
+                renameText: $renameText,
+                toggle: { toggleFolder(row) },
+                commitRename: commitRename
+            )
+            .contextMenu { folderMenu(row) }
+        }
+    }
+
+    // MARK: - Menus
+
+    @ViewBuilder
+    private func folderMenu(_ row: SidebarRow) -> some View {
+        Button("New Folder Inside") { newFolder(in: row.item.id) }
+        Button("Add Broker Here…") { editing = .new(in: row.item.id) }
+        Divider()
+        Button("Rename") { beginRename(row) }
+        // Says what it does, because "Delete" next to a folder full of brokers reads like
+        // a threat to the brokers. Nothing inside is lost; it moves up one level.
+        Button("Delete Folder — Keeps Its Connections", role: .destructive) {
+            if renaming == row.item.id { renaming = nil }
+            model.deleteFolder(row.item.id)
+        }
+    }
+
+    @ViewBuilder
+    private func brokerMenu(_ profile: BrokerProfile) -> some View {
+        Button("Edit…") { editing = .existing(profile) }
+        Button(model.state(for: profile.id).isConnected ? "Disconnect" : "Connect") {
+            Task { await model.toggleConnection(profile.id) }
+        }
+        // Dragging is the quick way; this is the one that works from the keyboard and for
+        // anyone who cannot hold a drag steady.
+        Menu("Move to") {
+            Button("No Folder") { model.move(.profile(profile.id), into: nil) }
+            if !model.folders.isEmpty {
+                Divider()
+                ForEach(model.folders) { folder in
+                    Button(model.library.displayPath(of: folder.id)) {
+                        model.move(.profile(profile.id), into: folder.id)
+                    }
+                    .disabled(profile.folderID == folder.id)
+                }
+            }
+        }
+        Divider()
+        Button("Delete", role: .destructive) { try? model.delete(profile.id) }
+    }
+
+    // MARK: - Actions
+
+    private func toggleFolder(_ row: SidebarRow) {
+        withAnimation(Self.disclosure) {
+            model.setFolder(row.item.id, expanded: !row.isExpanded)
+        }
+    }
+
+    /// Applies a drop. Dropping into a collapsed folder opens it, so the row never simply
+    /// disappears from under the pointer.
+    private func apply(_ item: SidebarItem, _ placement: DropPlacement) {
+        dragging = nil
+        guard let destination = destination(for: placement, dragging: item, in: outline) else { return }
+        withAnimation(Self.disclosure) {
+            guard model.move(item, into: destination.parent, before: destination.before) else { return }
+            if let parent = destination.parent {
+                model.setFolder(parent, expanded: true)
+            }
+        }
+    }
+
+    private func newFolder(in parent: UUID?) {
+        let folder = withAnimation(Self.disclosure) { () -> Folder in
+            let folder = model.addFolder(in: parent)
+            if let parent { model.setFolder(parent, expanded: true) }
+            return folder
+        }
+        // Straight into rename, the way the Finder does: a folder called "New Folder" is
+        // no more use than no folder at all.
+        renameText = folder.name
+        renaming = folder.id
+    }
+
+    private func beginRename(_ row: SidebarRow) {
+        renameText = row.name
+        renaming = row.item.id
+    }
+
+    private func commitRename(_ name: String?) {
+        if let name, let id = renaming {
+            model.renameFolder(id, to: name)
+        }
+        renaming = nil
+    }
+}
+
+/// One folder: disclosure, name, and what it holds.
+struct FolderRow: View {
+    let row: SidebarRow
+    let isRenaming: Bool
+    @Binding var renameText: String
+    let toggle: () -> Void
+    /// `nil` to abandon the rename.
+    let commitRename: (String?) -> Void
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            // Indentation and disclosure are drawn rather than nested, the same as the
+            // topic tree: the rows are already a flat list built from the expansion state.
+            Color.clear.frame(width: CGFloat(row.depth) * 12, height: 1)
+
+            // Rotated rather than swapped for a second glyph, so the disclosure turns
+            // with the rows instead of popping. Not a Button: the whole row is the
+            // target, and a Button inside it would fire alongside the row's own tap and
+            // toggle twice, which looks like nothing happening at all.
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(row.isEmptyFolder ? .tertiary : .secondary)
+                .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
+                .frame(width: 12)
+
+            Image(systemName: row.isExpanded && !row.isEmptyFolder ? "folder" : "folder.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.tint)
+
+            if isRenaming {
+                TextField("", text: $renameText)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onSubmit { commitRename(renameText) }
+                    .onExitCommand { commitRename(nil) }
+                    .onChange(of: focused) { _, hasFocus in
+                        // Clicking away commits, rather than trapping the row in edit mode.
+                        if !hasFocus { commitRename(renameText) }
+                    }
+                    .task { focused = true }
+            } else {
+                Text(row.name)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .fontWeight(.medium)
+            }
+
+            Spacer(minLength: 4)
+
+            if !isRenaming, !row.isExpanded, row.descendantProfileCount > 0 {
+                // Only while collapsed: with the contents on screen the count is noise.
+                Text("\(row.descendantProfileCount)")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.tertiary)
+                    .help("\(row.descendantProfileCount) connections inside")
+            }
+        }
+        .contentShape(Rectangle())
+        // Single click, the way every sidebar disclosure works. Suppressed mid-rename so
+        // a click into the text field does not collapse the row under the cursor.
+        .onTapGesture { if !isRenaming { toggle() } }
+    }
+}
+
+/// The strip below the last row. Without it there is no way to drag a connection back out
+/// to the top level once every broker has been filed into a folder.
+struct RootDropStrip: View {
+    @Binding var indicator: DropPlacement?
+    let perform: @MainActor @Sendable (SidebarItem, DropPlacement) -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(height: 22)
+            .contentShape(Rectangle())
+            .overlay(alignment: .top) {
+                if indicator == .root { InsertionLine(depth: 0) }
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .selectionDisabled()
+            .onDrop(
+                of: [.perchSidebarItem],
+                delegate: SidebarDropDelegate(
+                    placement: { _ in .root },
+                    indicator: $indicator,
+                    perform: perform
+                )
+            )
+    }
+}
+
+extension View {
+    /// Wires a row up as a drop target and draws whichever indicator applies to it.
+    ///
+    /// The row measures itself because the placement depends on where in its height the
+    /// pointer is, and rows are not all the same height — a broker row carries two lines.
+    func dropTarget(
+        row: SidebarRow,
+        dragging: SidebarItem?,
+        indicator: Binding<DropPlacement?>,
+        perform: @escaping @MainActor @Sendable (SidebarItem, DropPlacement) -> Void
+    ) -> some View {
+        modifier(DropTargetModifier(row: row, dragging: dragging, indicator: indicator, perform: perform))
+    }
+}
+
+private struct DropTargetModifier: ViewModifier {
+    let row: SidebarRow
+    let dragging: SidebarItem?
+    @Binding var indicator: DropPlacement?
+    let perform: @MainActor @Sendable (SidebarItem, DropPlacement) -> Void
+
+    @State private var height: CGFloat = 0
+
+    /// Suppressed while a row is being dragged over itself: an item cannot move relative
+    /// to where it already is, and the line saying it could is a lie.
+    private var shown: DropPlacement? {
+        dragging == row.item ? nil : indicator
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { height = proxy.size.height }
+                        .onChange(of: proxy.size.height) { _, new in height = new }
+                }
+            }
+            .background {
+                if shown == .into(row.item.id) {
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(Color.accentColor.opacity(0.25))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 5)
+                                .strokeBorder(Color.accentColor, lineWidth: 1)
+                        }
+                }
+            }
+            .overlay(alignment: .top) {
+                if shown == .before(row.item) { InsertionLine(depth: row.depth) }
+            }
+            .overlay(alignment: .bottom) {
+                if shown == .after(row.item) { InsertionLine(depth: row.depth) }
+            }
+            .onDrop(
+                of: [.perchSidebarItem],
+                delegate: SidebarDropDelegate(
+                    placement: { DropPlacement.resolve(in: row, at: $0.y, height: height) },
+                    indicator: $indicator,
+                    perform: perform
+                )
+            )
     }
 }
 
@@ -77,12 +362,18 @@ struct ConnectionsSidebar: View {
 struct BrokerRow: View {
     let model: AppModel
     let profile: BrokerProfile
+    /// How deep in the folder tree this broker sits. Drawn, not nested.
+    var depth: Int = 0
     @State private var isHovering = false
 
     var body: some View {
         let state = model.state(for: profile.id)
 
         HStack(spacing: 7) {
+            if depth > 0 {
+                // Lines up with the folder row's chevron and icon above it.
+                Color.clear.frame(width: CGFloat(depth) * 12 + 4, height: 1)
+            }
             StateDot(state: state)
             VStack(alignment: .leading, spacing: 1) {
                 Text(profile.name).lineLimit(1)
@@ -276,12 +567,13 @@ struct SubscriptionField: View {
 
 /// What the editor sheet is editing, if anything.
 enum EditorTarget: Identifiable {
-    case new
+    /// A broker that does not exist yet, destined for this folder — or the root.
+    case new(in: UUID?)
     case existing(BrokerProfile)
 
     var id: String {
         switch self {
-        case .new: "new"
+        case let .new(folder): "new-\(folder?.uuidString ?? "root")"
         case let .existing(profile): profile.id.uuidString
         }
     }
@@ -290,6 +582,13 @@ enum EditorTarget: Identifiable {
         switch self {
         case .new: nil
         case let .existing(profile): profile
+        }
+    }
+
+    var newFolder: UUID? {
+        switch self {
+        case let .new(folder): folder
+        case .existing: nil
         }
     }
 }

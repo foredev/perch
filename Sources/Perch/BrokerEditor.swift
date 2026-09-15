@@ -12,9 +12,9 @@ struct BrokerEditor: View {
     @State private var error: String?
     private let isNew: Bool
 
-    init(model: AppModel, existing: BrokerProfile?) {
+    init(model: AppModel, existing: BrokerProfile?, newFolder: UUID? = nil) {
         self.model = model
-        let profile = existing ?? BrokerProfile(name: "", host: "localhost")
+        let profile = existing ?? BrokerProfile(name: "", folderID: newFolder, host: "localhost")
         _profile = State(initialValue: profile)
         _portText = State(initialValue: String(profile.port))
         _password = State(initialValue: existing.flatMap { model.password(for: $0.id) } ?? "")
@@ -29,6 +29,17 @@ struct BrokerEditor: View {
                     Picker("Transport", selection: $profile.transport) {
                         ForEach(Transport.allCases, id: \.self) { transport in
                             Text(transport.scheme).tag(transport)
+                        }
+                    }
+                    if !model.folders.isEmpty {
+                        // Grouping is optional, so this only appears once there is a
+                        // folder to choose. It is also the way to file a connection
+                        // without a drag.
+                        Picker("Folder", selection: $profile.folderID) {
+                            Text("None").tag(UUID?.none)
+                            ForEach(model.folders) { folder in
+                                Text(model.library.displayPath(of: folder.id)).tag(UUID?.some(folder.id))
+                            }
                         }
                     }
                     TextField("Host", text: $profile.host, prompt: Text("mqtt.example.com"))
