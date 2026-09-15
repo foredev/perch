@@ -527,20 +527,7 @@ struct SubscriptionField: View {
                     .font(.system(.callout, design: .monospaced))
                     .focused($focused)
                     .onSubmit(add)
-                Picker("", selection: $qos) {
-                    ForEach(QoS.allCases, id: \.self) { level in
-                        Text("Q\(level.rawValue)").tag(level)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 58)
-                .help("Quality of service to request")
-                Button(action: add) {
-                    Image(systemName: "return")
-                }
-                .buttonStyle(.plain)
-                .disabled(filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help("Subscribe")
+                qosPicker
             }
             if let error {
                 Text(error)
@@ -548,6 +535,22 @@ struct SubscriptionField: View {
                     .foregroundStyle(.orange)
             }
         }
+    }
+
+    /// A segmented picker rather than a popup. QoS has exactly three values and they are
+    /// one character wide, so a menu was two clicks and a hidden list to choose between
+    /// things that all fit on screen at once. Mini size keeps it inside a 220pt sidebar.
+    private var qosPicker: some View {
+        Picker("Quality of service", selection: $qos) {
+            ForEach(QoS.allCases, id: \.self) { level in
+                Text("\(level.rawValue)").tag(level)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.mini)
+        .fixedSize()
+        .help("Quality of service to request — Return subscribes")
     }
 
     private func add() {

@@ -98,6 +98,42 @@ import Testing
         #expect(filter.isActive == false)
     }
 
+    // MARK: - What the filter menu shows
+
+    @Test func aFilterHidingNothingCountsNothing() {
+        // The toolbar's filter button stays quiet on this: every QoS allowed is the
+        // default, not a choice worth shouting about.
+        #expect(MessageFilter().hiddenCategoryCount == 0)
+    }
+
+    @Test func eachHiddenCategoryIsCounted() {
+        var filter = MessageFilter()
+        filter.allowedQoS.remove(.atMostOnce)
+        #expect(filter.hiddenCategoryCount == 1)
+
+        filter.allowedQoS.remove(.atLeastOnce)
+        #expect(filter.hiddenCategoryCount == 2)
+
+        filter.retainedOnly = true
+        #expect(filter.hiddenCategoryCount == 3)
+    }
+
+    @Test func showingAllCategoriesLeavesWhatTheUserTyped() {
+        var filter = MessageFilter()
+        filter.topicFilter = "fore/+/status"
+        filter.searchText = "charging"
+        filter.allowedQoS = [.exactlyOnce]
+        filter.retainedOnly = true
+
+        filter.showAllCategories()
+
+        #expect(filter.hiddenCategoryCount == 0)
+        // Un-hiding a QoS level is not a request to throw away the search.
+        #expect(filter.topicFilter == "fore/+/status")
+        #expect(filter.searchText == "charging")
+        #expect(filter.isActive)
+    }
+
     @Test func topicFilterNarrowsByTopic() {
         var filter = MessageFilter()
         filter.topicFilter = "fore/+/status"

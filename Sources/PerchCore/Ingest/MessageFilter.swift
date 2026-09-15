@@ -27,6 +27,25 @@ public struct MessageFilter: Sendable, Equatable {
             || !mutedFilters.isEmpty
     }
 
+    /// How many of the QoS and retained switches are hiding traffic right now.
+    ///
+    /// Drives the filter menu's badge. It lives here so "the control is quiet unless it is
+    /// actually filtering" is one tested rule rather than a condition spelled out in the
+    /// view — the old bar lit all three QoS buttons when every level was allowed, which
+    /// made the default state the loudest thing on screen.
+    public var hiddenCategoryCount: Int {
+        (QoS.allCases.count - allowedQoS.count) + (retainedOnly ? 1 : 0)
+    }
+
+    /// Puts every message category back on screen.
+    ///
+    /// Deliberately leaves the topic filter and the search text alone: those are what the
+    /// user typed, and throwing them away is a different intent from un-hiding a QoS level.
+    public mutating func showAllCategories() {
+        allowedQoS = Set(QoS.allCases)
+        retainedOnly = false
+    }
+
     /// Non-nil when `usesRegex` is on and the pattern will not compile. Surfaced so a
     /// half-typed pattern reads as "not valid yet" rather than "nothing matches".
     public var regexError: String? {
