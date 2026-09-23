@@ -20,87 +20,91 @@ struct PublishPanel: View {
     private var isConnected: Bool { model.state(for: profileID).isConnected }
 
     var body: some View {
-        HSplitView {
-            composer
-                .frame(minWidth: 380)
-            savedList
-                .frame(minWidth: 180, idealWidth: 220, maxWidth: 320)
+        VStack(spacing: 0) {
+            HSplitView {
+                composer
+                    .frame(minWidth: 380)
+                savedList
+                    .frame(minWidth: 180, idealWidth: 220, maxWidth: 320)
+            }
+
+            // Outside the split on purpose. HSplitView sizes a pane to its content's
+            // ideal height and clips what overflows, so a footer stacked under the
+            // form was laid out past the bottom edge: the Publish button existed,
+            // took its keyboard shortcut, and was never on screen.
+            footer
         }
     }
 
     // MARK: - Composer
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Form {
-                Section {
-                    TextField("Topic", text: $draft.topic, prompt: Text("fore/cmd/unit-7"))
-                        .font(.system(.body, design: .monospaced))
+        Form {
+            Section {
+                TextField("Topic", text: $draft.topic, prompt: Text("fore/cmd/unit-7"))
+                    .font(.system(.body, design: .monospaced))
 
-                    Picker("QoS", selection: $draft.qos) {
-                        ForEach(QoS.allCases, id: \.self) { qos in
-                            Text("\(qos.rawValue) — \(qosLabel(qos))").tag(qos)
-                        }
+                Picker("QoS", selection: $draft.qos) {
+                    ForEach(QoS.allCases, id: \.self) { qos in
+                        Text("\(qos.rawValue) — \(qosLabel(qos))").tag(qos)
                     }
-                    Toggle("Retain", isOn: $draft.retain)
                 }
-
-                Section {
-                    Picker("Format", selection: $draft.input.format) {
-                        ForEach(PayloadInputFormat.allCases, id: \.self) { format in
-                            Text(format.label).tag(format)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    if draft.input.format == .file {
-                        HStack {
-                            TextField("Path", text: $draft.input.text, prompt: Text("/path/to/payload.bin"))
-                                .font(.system(.callout, design: .monospaced))
-                            Button("Choose…") { chooseFile() }
-                        }
-                    } else {
-                        TextEditor(text: $draft.input.text)
-                            .font(.system(.callout, design: .monospaced))
-                            .frame(minHeight: 120)
-                            .focused($payloadFocused)
-                            .overlay(alignment: .topLeading) {
-                                if draft.input.text.isEmpty {
-                                    Text(placeholder)
-                                        .font(.system(.callout, design: .monospaced))
-                                        .foregroundStyle(.tertiary)
-                                        .padding(.leading, 5)
-                                        .padding(.top, 8)
-                                        .allowsHitTesting(false)
-                                }
-                            }
-                    }
-
-                    LabeledContent("Size") {
-                        if let bytes = draft.input.estimatedByteCount {
-                            // ByteCountFormatStyle renders 0 as "Zero kB", which reads as a
-                            // bug next to an empty editor.
-                            Text(bytes < 1_024
-                                 ? "\(bytes) byte\(bytes == 1 ? "" : "s")"
-                                 : ByteCountFormatStyle(style: .memory).format(Int64(bytes)))
-                                .monospacedDigit()
-                        } else {
-                            Text("—").foregroundStyle(.secondary)
-                        }
-                    }
-                    .font(.caption)
-                } header: {
-                    Text("Payload")
-                }
-
-                if model.selectedProfile?.version == .v5 {
-                    propertiesSection
-                }
+                Toggle("Retain", isOn: $draft.retain)
             }
-            .formStyle(.grouped)
 
-            footer
+            Section {
+                Picker("Format", selection: $draft.input.format) {
+                    ForEach(PayloadInputFormat.allCases, id: \.self) { format in
+                        Text(format.label).tag(format)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                if draft.input.format == .file {
+                    HStack {
+                        TextField("Path", text: $draft.input.text, prompt: Text("/path/to/payload.bin"))
+                            .font(.system(.callout, design: .monospaced))
+                        Button("Choose…") { chooseFile() }
+                    }
+                } else {
+                    TextEditor(text: $draft.input.text)
+                        .font(.system(.callout, design: .monospaced))
+                        .frame(minHeight: 120)
+                        .focused($payloadFocused)
+                        .overlay(alignment: .topLeading) {
+                            if draft.input.text.isEmpty {
+                                Text(placeholder)
+                                    .font(.system(.callout, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                                    .padding(.leading, 5)
+                                    .padding(.top, 8)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                }
+
+                LabeledContent("Size") {
+                    if let bytes = draft.input.estimatedByteCount {
+                        // ByteCountFormatStyle renders 0 as "Zero kB", which reads as a
+                        // bug next to an empty editor.
+                        Text(bytes < 1_024
+                             ? "\(bytes) byte\(bytes == 1 ? "" : "s")"
+                             : ByteCountFormatStyle(style: .memory).format(Int64(bytes)))
+                            .monospacedDigit()
+                    } else {
+                        Text("—").foregroundStyle(.secondary)
+                    }
+                }
+                .font(.caption)
+            } header: {
+                Text("Payload")
+            }
+
+            if model.selectedProfile?.version == .v5 {
+                propertiesSection
+            }
         }
+        .formStyle(.grouped)
     }
 
     private var propertiesSection: some View {
@@ -258,6 +262,9 @@ struct PublishPanel: View {
                 .listStyle(.sidebar)
             }
         }
+        // Without this the column's own width is its widest label, and the list floats
+        // in the middle of the pane it was given.
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background)
     }
 

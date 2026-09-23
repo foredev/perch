@@ -80,7 +80,7 @@ struct RootView: View {
         }
         .navigationTitle("Perch")
         .sheet(item: $editing) { target in
-            BrokerEditor(model: model, existing: target.profile)
+            BrokerEditor(model: model, existing: target.profile, newFolder: target.newFolder)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

@@ -118,6 +118,36 @@ updates. The guards assert a floor well below these figures so they do not fail 
 a busy machine, but they will catch a change that makes ingest an order of
 magnitude slower.
 
+## Grouping connections
+
+Folders are optional. Perch starts with none, a flat list behaves exactly as it always did,
+and nothing about connecting, subscribing or publishing knows folders exist — they are a
+label on the sidebar and nothing more.
+
+Make one with the folder button at the bottom of the sidebar, or **New Folder Inside** from
+a folder's context menu. New folders open straight into rename, because a folder called
+*New Folder* is no more use than no folder.
+
+Drag a connection onto a folder to file it. The row splits into bands: the middle of a
+folder means *into it*, the top and bottom edges mean *beside it*, and an insertion line
+shows which, indented to the level the item would land at. Profile rows have no middle, so
+they split in two. Dropping into a collapsed folder opens it rather than letting the row
+vanish. Folders nest as deep as you like, and dragging one carries everything inside it.
+
+The strip below the last row is the root: drag there to take something back out to the top
+level once every broker has been filed and there is no root row left to aim at.
+
+Dragging is not the only way. **Move to** on a connection's context menu does the same
+thing from the keyboard, and the broker editor grows a **Folder** field as soon as one
+folder exists.
+
+Deleting a folder never deletes connections — the menu item says so. Everything inside
+moves up one level, to where you were already looking.
+
+Two things Perch refuses, because both would lose brokers rather than lose grouping:
+a folder cannot be dropped into itself or its own subtree, and a profile filed under a
+folder that no longer exists reappears at the root instead of becoming invisible.
+
 ## Subscribing
 
 Select a broker, then type a topic filter into the **Add filter** field at the bottom of
@@ -256,6 +286,16 @@ Deliberate, and worth knowing before you rely on Perch:
 `profiles.json` is pretty-printed, key-sorted and **contains no secrets**, so it
 is safe to read, diff and share. A test enforces this by writing a profile with a
 stored password and grepping the resulting file for it.
+
+Folders changed the file's top level from a bare array of profiles to
+`{ "folders": [...], "profiles": [...] }`. The older shape still loads, so an existing
+installation opens with every broker it had and the next save rewrites it. Profiles carry a
+`folderID` only once they are filed, so a library with no folders produces the same profile
+records it always did. Both arrays are written in the order the sidebar draws them —
+depth first, folders before profiles — so the file reads top to bottom like the window.
+
+One consequence worth knowing: a build from before this change cannot read the newer file.
+Downgrading means restoring a copy of `profiles.json`.
 
 ## Keyboard
 
