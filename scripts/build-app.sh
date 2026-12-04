@@ -22,6 +22,9 @@ cp Resources/Info.plist "$CONTENTS/Info.plist"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 [ -f Resources/Perch.icns ] && cp Resources/Perch.icns "$CONTENTS/Resources/Perch.icns"
 
+# The licenses of everything Perch includes, shown in the About window.
+cp Resources/Acknowledgements.txt "$CONTENTS/Resources/Acknowledgements.txt"
+
 # Tells macOS to move the pre-sandbox ~/Library/Application Support/Perch into the
 # container on first launch, so existing broker profiles survive the move to the sandbox.
 cp Resources/container-migration.plist "$CONTENTS/Resources/container-migration.plist"

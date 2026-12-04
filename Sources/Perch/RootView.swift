@@ -106,6 +106,9 @@ struct TopicSelection: Equatable {
                         title: "No broker selected",
                         detail: "Add a broker to get started."
                     )
+                    .overlay(alignment: .bottom) {
+                        OpenSourceNote().padding(.bottom, 16)
+                    }
                     .frame(minWidth: 360, maxWidth: .infinity)
                 }
             }

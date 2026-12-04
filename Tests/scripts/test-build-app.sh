@@ -35,6 +35,8 @@ check "migration plist is bundled"   "[ -s '$APP/Contents/Resources/container-mi
 check "migration plist is valid"     "plutil -lint '$APP/Contents/Resources/container-migration.plist'"
 check "migration moves Perch folder" "[ \"\$(plutil -extract Move.0 raw '$APP/Contents/Resources/container-migration.plist')\" = '\${ApplicationSupport}/Perch' ]"
 check "icon is in the bundle"       "[ -s '$APP/Contents/Resources/Perch.icns' ]"
+check "acknowledgements bundled"    "[ -s '$APP/Contents/Resources/Acknowledgements.txt' ]"
+check "acknowledgements are current" "./scripts/acknowledgements.sh --check"
 check "Info.plist names the icon"    "[ \"\$(plutil -extract CFBundleIconFile raw '$APP/Contents/Info.plist')\" = 'Perch' ]"
 
 # A bundle can sign cleanly and still be refused by launchd, so actually launch it.
