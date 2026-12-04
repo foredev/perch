@@ -26,6 +26,10 @@ enum MainTab: String, CaseIterable, Identifiable {
 struct MessagePane: View {
     let model: AppModel
     let profileID: UUID
+    /// For the payload pane's height, which is saved with the rest of the window layout.
+    @Binding var layout: LayoutState
+    /// Payload height when the current divider drag began.
+    @State private var dragStartHeight: Double?
     /// Owned by RootView so the topic tree can narrow the stream.
     @Binding var filter: MessageFilter
     /// The topic selected in the tree, whose history this pane can show.
@@ -102,27 +106,45 @@ struct MessagePane: View {
     private func messages(rows: [MessageRow]) -> some View {
         if let stream {
             let detail = selection.flatMap { stream.detail(for: $0) }
-            VSplitView {
-                StreamView(
-                    model: model,
-                    profileID: profileID,
-                    filter: $filter,
-                    selection: $selection,
-                    rows: rows,
-                    selected: detail
-                )
-                .frame(minHeight: 160)
-
-                if let detail {
-                    PayloadView(detail: detail)
-                        .frame(minHeight: 140)
-                } else {
-                    Placeholder(
-                        icon: "hand.point.up.left",
-                        title: "No message selected",
-                        detail: rows.isEmpty ? "Nothing to inspect yet." : "Select a message to see its payload."
+            // A hand-rolled split rather than VSplitView, which sizes its panes itself and
+            // cannot be told where its divider was last left.
+            GeometryReader { pane in
+                let available = pane.size.height
+                VStack(spacing: 0) {
+                    StreamView(
+                        model: model,
+                        profileID: profileID,
+                        filter: $filter,
+                        selection: $selection,
+                        rows: rows,
+                        selected: detail,
+                        detail: { stream.detail(for: $0) }
                     )
-                    .frame(minHeight: 140)
+                    .frame(maxHeight: .infinity)
+
+                    PaneDivider(
+                        axis: .vertical,
+                        onChanged: { translation in
+                            let start = dragStartHeight ?? layout.payloadHeight(fitting: available)
+                            dragStartHeight = start
+                            // Dragging up makes the payload pane taller.
+                            layout.resizePayload(to: start - translation, available: available)
+                        },
+                        onEnded: { dragStartHeight = nil }
+                    )
+
+                    Group {
+                        if let detail {
+                            PayloadView(detail: detail)
+                        } else {
+                            Placeholder(
+                                icon: "hand.point.up.left",
+                                title: "No message selected",
+                                detail: rows.isEmpty ? "Nothing to inspect yet." : "Select a message to see its payload."
+                            )
+                        }
+                    }
+                    .frame(height: layout.payloadHeight(fitting: available))
                 }
             }
         } else {

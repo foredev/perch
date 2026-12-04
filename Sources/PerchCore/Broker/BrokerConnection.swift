@@ -271,7 +271,9 @@ public actor BrokerConnection {
         // Muted subscriptions are still sent to the broker: muting is a display choice,
         // and dropping the subscription would leave a hole in the history and require a
         // round trip to undo.
-        let active = profile.subscriptions.filter { !$0.filter.isEmpty }
+        // Paused ones are not: a paused filter is one the user asked the broker to stop
+        // sending until it is resumed.
+        let active = profile.subscriptions.filter(\.isActive)
         guard !active.isEmpty else { return }
         do {
             try await subscribe(active)

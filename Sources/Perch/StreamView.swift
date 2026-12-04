@@ -11,6 +11,9 @@ struct StreamView: View {
     let rows: [MessageRow]
     /// The selected message in full, for ⌘C. Already computed for the payload inspector.
     let selected: MessageDetail?
+    /// Any message in full, for the row menu: right-clicking need not select first.
+    let detail: (UInt64) -> MessageDetail?
+    @Environment(\.subscriptionEditor) private var subscriptionEditor
 
     private static let timeFormat = Date.FormatStyle(date: .omitted, time: .standard)
         .secondFraction(.fractional(3))
@@ -63,6 +66,13 @@ struct StreamView: View {
         // A closure rather than .copyable: it runs when the user copies, so a megabyte
         // payload is not re-encoded on every redraw. It also lights up Edit ▸ Copy
         // whenever the table has focus, with no menu command of our own.
+        .contextMenu(forSelectionType: UInt64.self) { ids in
+            if let id = ids.first, let message = detail(id) {
+                Button("Copy Payload") { Pasteboard.copy(message.copyablePayload) }
+                Button("Copy Topic") { Pasteboard.copy(message.topic) }
+                Button("Copy as JSON") { Pasteboard.copy(MessageJSON.encode(message)) }
+            }
+        }
         .onCopyCommand {
             guard let selected else { return [] }
             return [NSItemProvider(object: MessageJSON.encode(selected) as NSString)]
@@ -82,6 +92,23 @@ struct StreamView: View {
                 title: "No messages match",
                 detail: "\(model.statistics(for: profileID)?.messageCount ?? 0) held · adjust or clear the filter."
             )
+        } else if model.state(for: profileID).isConnected, model.subscriptionsToApply(for: profileID).isEmpty {
+            // Connected but asking for nothing: say so, and offer the fix right here,
+            // where the person is looking for messages.
+            if model.profiles.first(where: { $0.id == profileID })?.subscriptions.isEmpty == false {
+                Placeholder(
+                    icon: "pause.circle",
+                    title: "All subscriptions are paused",
+                    detail: "Resume one in the sidebar to start receiving messages."
+                )
+            } else {
+                Placeholder(
+                    icon: "plus.bubble",
+                    title: "Not subscribed to anything",
+                    detail: "Subscribe to a topic to start receiving messages.",
+                    action: subscriptionEditor.map { editor in ("Add Subscription…", { editor() }) }
+                )
+            }
         } else if model.state(for: profileID).isConnected {
             Placeholder(icon: "waveform", title: "Waiting for messages", detail: "Subscribed and listening.")
         } else {

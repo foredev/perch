@@ -41,23 +41,7 @@ struct PayloadView: View {
                     detail: "Zero bytes. A retained empty payload clears a retained value."
                 )
             } else {
-                // A ScrollView with both axes centres content smaller than the viewport.
-                // maxWidth/maxHeight cannot fix it: inside a scroll view the proposal is
-                // unbounded, so .infinity resolves to the text's own size. The viewport
-                // dimensions have to come from outside, as a minimum on the content.
-                GeometryReader { viewport in
-                    ScrollView([.vertical, .horizontal]) {
-                        Text(shown.text)
-                            .font(.system(.callout, design: .monospaced))
-                            .textSelection(.enabled)
-                            .padding(10)
-                            .frame(
-                                minWidth: viewport.size.width,
-                                minHeight: viewport.size.height,
-                                alignment: .topLeading
-                            )
-                    }
-                }
+                PayloadTextView(text: shown.text)
             }
 
             if let error = detail.payload.parseError {
@@ -83,14 +67,14 @@ struct PayloadView: View {
                     .textSelection(.enabled)
                     .lineLimit(2)
                 Spacer(minLength: 4)
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(detail.topic, forString: .string)
-                } label: {
-                    Image(systemName: "doc.on.doc")
+                Button("Copy Topic", systemImage: "number") {
+                    Pasteboard.copy(detail.topic)
                 }
-                .buttonStyle(.plain)
-                .help("Copy topic")
+                .help("Copy the topic")
+                Button("Copy Payload", systemImage: "doc.on.doc") {
+                    Pasteboard.copy(detail.copyablePayload)
+                }
+                .help("Copy the payload exactly as received. To copy part of it, select it below and press ⌘C.")
             }
 
             HStack(spacing: 8) {
@@ -136,15 +120,5 @@ struct PayloadView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-    }
-}
-
-private extension NSPasteboard.PasteboardType {
-    static let string = NSPasteboard.PasteboardType.string
-}
-
-private extension NSPasteboard {
-    func setString(_ value: String, forString type: NSPasteboard.PasteboardType) {
-        setString(value, forType: type)
     }
 }

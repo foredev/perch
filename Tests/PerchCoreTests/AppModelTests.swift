@@ -445,6 +445,105 @@ private struct StubNetworkMonitor: NetworkPathMonitoring {
         #expect(model.profiles.first?.subscriptions.count == 1)
     }
 
+    @Test func pausingASubscriptionKeepsItButStopsAskingTheBroker() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        try model.addSubscription(filter: "sensors/#", qos: .atMostOnce, on: profile.id)
+        try model.addSubscription(filter: "alerts/#", qos: .atMostOnce, on: profile.id)
+        let sensors = try #require(model.profiles.first?.subscriptions.first)
+
+        try model.setSubscriptionPaused(true, id: sensors.id, on: profile.id)
+
+        #expect(model.profiles.first?.subscriptions.count == 2)
+        #expect(model.profiles.first?.subscriptions.first?.isPaused == true)
+        #expect(model.subscriptionsToApply(for: profile.id).map(\.filter) == ["alerts/#"])
+
+        try model.setSubscriptionPaused(false, id: sensors.id, on: profile.id)
+
+        #expect(model.subscriptionsToApply(for: profile.id).map(\.filter) == ["sensors/#", "alerts/#"])
+    }
+
+    @Test func subscribingAgainToAPausedFilterResumesIt() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        try model.addSubscription(filter: "sensors/#", qos: .atMostOnce, on: profile.id)
+        let subscription = try #require(model.profiles.first?.subscriptions.first)
+        try model.setSubscriptionPaused(true, id: subscription.id, on: profile.id)
+
+        try model.addSubscription(filter: "sensors/#", qos: .atMostOnce, on: profile.id)
+
+        #expect(model.profiles.first?.subscriptions.count == 1)
+        #expect(model.profiles.first?.subscriptions.first?.isPaused == false)
+    }
+
+    @Test func editingASubscriptionChangesItsFilterAndQoS() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        try model.addSubscription(filter: "sensors/#", qos: .atMostOnce, on: profile.id)
+        var subscription = try #require(model.profiles.first?.subscriptions.first)
+
+        subscription.filter = "  sensors/+/temp "
+        subscription.qos = .atLeastOnce
+        try model.updateSubscription(subscription, on: profile.id)
+
+        let saved = try #require(model.profiles.first?.subscriptions.first)
+        #expect(saved.id == subscription.id)
+        #expect(saved.filter == "sensors/+/temp")
+        #expect(saved.qos == .atLeastOnce)
+        #expect(model.profiles.first?.subscriptions.count == 1)
+    }
+
+    @Test func editingASubscriptionIntoAnotherOnesFilterIsRefused() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        try model.addSubscription(filter: "sensors/#", qos: .atMostOnce, on: profile.id)
+        try model.addSubscription(filter: "alerts/#", qos: .atMostOnce, on: profile.id)
+        var alerts = try #require(model.profiles.first?.subscriptions.last)
+
+        alerts.filter = "sensors/#"
+
+        #expect(throws: SubscriptionError.duplicateFilter) {
+            try model.updateSubscription(alerts, on: profile.id)
+        }
+        #expect(model.profiles.first?.subscriptions.map(\.filter) == ["sensors/#", "alerts/#"])
+    }
+
+    @Test func editingAPausedSubscriptionKeepsItPaused() throws {
+        let profile = BrokerProfile(name: "broker", host: "localhost")
+        try model.save(profile, password: nil)
+        try model.addSubscription(filter: "sensors/#", qos: .atMostOnce, on: profile.id)
+        let original = try #require(model.profiles.first?.subscriptions.first)
+        try model.setSubscriptionPaused(true, id: original.id, on: profile.id)
+        var paused = try #require(model.profiles.first?.subscriptions.first)
+
+        paused.filter = "sensors/kitchen/#"
+        try model.updateSubscription(paused, on: profile.id)
+
+        #expect(model.profiles.first?.subscriptions.first?.isPaused == true)
+        #expect(model.subscriptionsToApply(for: profile.id).isEmpty)
+    }
+
+    @Test func subscriptionsSavedBeforePausingExistedStillLoad() throws {
+        let json = Data("""
+        { "filter" : "sensors/#", "id" : "5C2E0C48-1C4D-4E5C-9E0B-4F2C7A1B3D22", "isMuted" : true, "qos" : 1 }
+        """.utf8)
+
+        let subscription = try JSONDecoder().decode(Subscription.self, from: json)
+
+        #expect(subscription.filter == "sensors/#")
+        #expect(subscription.isMuted)
+        #expect(!subscription.isPaused)
+        #expect(subscription.isActive)
+    }
+
+    @Test func pausedSubscriptionsSurviveARoundTrip() throws {
+        let original = Subscription(filter: "sensors/#", qos: .atLeastOnce, isPaused: true)
+
+        let decoded = try JSONDecoder().decode(Subscription.self, from: JSONEncoder().encode(original))
+
+        #expect(decoded == original)
+    }
+
     @Test func subscriptionsAreScopedToTheirProfile() throws {
         let first = BrokerProfile(name: "first", host: "a")
         let second = BrokerProfile(name: "second", host: "b")
