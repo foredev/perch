@@ -167,16 +167,24 @@ folder that no longer exists reappears at the root instead of becoming invisible
 
 ## Subscribing
 
-Select a broker, then type a topic filter into the **Add filter** field at the bottom of
-the Subscriptions list and press Return. It subscribes immediately if connected, and is
-saved to the profile so it is re-applied on every future connect and reconnect.
+Select a broker, then click **Add Subscription…** under the Subscriptions list, the
+**Subscribe** toolbar button, or press `⌘L`. Enter a topic filter, pick a QoS and click
+**Subscribe**, or **Everything (#)** for every topic. It subscribes immediately if
+connected, and is saved to the profile so it is re-applied on every future connect and
+reconnect. When you are connected but subscribed to nothing, the message list offers the
+same button.
 
 Filters are validated as you add them — `sensors/#/status` is refused with the reason,
 because `#` only means anything as the last level and most brokers close the connection
 over it rather than explaining.
 
-Hover a subscription to mute it or remove it (removing unsubscribes at the broker).
-Right-click to change its QoS.
+Hover a subscription to edit, pause, mute or remove it, or right-click it for the same
+actions. Double-click to edit its filter or QoS; changing the filter unsubscribes the old
+one at the broker.
+
+Pausing unsubscribes at the broker but keeps the filter in the list, so a noisy topic can
+be turned off and back on without typing it again. Nothing arrives while it is paused, and
+it stays paused across reconnects and relaunches. Removing unsubscribes and deletes it.
 
 Muting hides that filter's traffic from the message stream without unsubscribing, so
 nothing is missed and unmuting needs no round trip to the broker. Messages still arrive
@@ -333,6 +341,7 @@ Downgrading means restoring a copy of `profiles.json`.
 | `⌘1` | Show/hide the connections sidebar |
 | `⌘2` | Show/hide the topic tree pane |
 | `⌘K` | Connect or disconnect the selected broker |
+| `⌘L` | Add a subscription |
 | `⇧⌘R` | Resubscribe |
 | `Space` | Pause or resume the stream |
 | `⌘F` | Search payloads |
@@ -340,7 +349,15 @@ Downgrading means restoring a copy of `profiles.json`.
 | `⌘↩` | Publish the composed message |
 
 Either pane collapses to a 28 pt rail with a chevron to reopen it. Dragging a
-divider past half a pane's minimum width snaps it shut.
+divider past half a pane's minimum width snaps it shut. The sidebar width, the topic tree
+width and the height of the payload pane are remembered across launches.
+
+## Copying messages
+
+Select part of a payload and press `⌘C`, or `⌘A` for all of it; long lines wrap and `⌘F`
+searches inside the payload. **Copy Payload** copies the message exactly as received,
+without reformatting. Right-click a message row to copy its payload, topic, or the whole
+message as JSON, which is also what `⌘C` copies from the message list.
 
 ## Testing notes
 

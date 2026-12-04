@@ -6,7 +6,10 @@ struct PerchApp: App {
     /// The stored string is the single source of truth. An earlier version kept a
     /// separate @State copy and restored it in onAppear, which lost the saved layout on
     /// relaunch: the default value was written back before the restore ran.
-    @AppStorage("layout.v1") private var storedLayout: String = ""
+    ///
+    /// v2: v1 never recorded the sidebar's dragged width, so every saved v1 layout holds
+    /// the old 220-point default and would hide the wider one.
+    @AppStorage("layout.v2") private var storedLayout: String = ""
     @State private var model = AppModel()
 
     private var layout: Binding<LayoutState> {
@@ -34,6 +37,14 @@ struct PerchApp: App {
                 }
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(model.selectedProfileID == nil)
+
+                Button("Add Subscription…") {
+                    NotificationCenter.default.post(name: .perchAddSubscription, object: nil)
+                }
+                .keyboardShortcut("l", modifiers: .command)
+                .disabled(model.selectedProfileID == nil)
+
+                Divider()
 
                 Button("Pause Stream") {
                     guard let id = model.selectedProfileID else { return }

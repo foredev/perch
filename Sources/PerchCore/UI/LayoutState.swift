@@ -64,17 +64,56 @@ public struct PaneState: Codable, Sendable, Equatable {
     }
 }
 
-/// Window layout: which panes are showing and how wide they are.
+/// Window layout: which panes are showing and how big they are.
 public struct LayoutState: Codable, Sendable, Equatable {
+    public static let defaultPayloadHeight: Double = 360
+    public static let minimumPayloadHeight: Double = 120
+    /// The message list keeps at least this much when the payload pane grows.
+    public static let minimumStreamHeight: Double = 160
+
     public var sidebar: PaneState
     public var topicTree: PaneState
+    /// Height of the payload inspector under the message list, as last dragged.
+    public private(set) var payloadHeight: Double
 
     public init(
-        sidebar: PaneState = PaneState(preferredWidth: 220, minimumWidth: 180, maximumWidth: 420),
-        topicTree: PaneState = PaneState(preferredWidth: 320, minimumWidth: 200, maximumWidth: 700)
+        sidebar: PaneState = PaneState(preferredWidth: 280, minimumWidth: 180, maximumWidth: 480),
+        topicTree: PaneState = PaneState(preferredWidth: 320, minimumWidth: 200, maximumWidth: 700),
+        payloadHeight: Double = LayoutState.defaultPayloadHeight
     ) {
         self.sidebar = sidebar
         self.topicTree = topicTree
+        self.payloadHeight = max(payloadHeight, Self.minimumPayloadHeight)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case sidebar, topicTree, payloadHeight
+    }
+
+    /// Written by hand so a layout saved before a field existed keeps the rest of itself.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = LayoutState()
+        sidebar = try container.decodeIfPresent(PaneState.self, forKey: .sidebar) ?? defaults.sidebar
+        topicTree = try container.decodeIfPresent(PaneState.self, forKey: .topicTree) ?? defaults.topicTree
+        payloadHeight = try container.decodeIfPresent(Double.self, forKey: .payloadHeight)
+            ?? defaults.payloadHeight
+    }
+
+    /// The payload pane's height in a pane `available` points tall: the saved height,
+    /// shrunk if needed so the message list keeps its minimum.
+    public func payloadHeight(fitting available: Double) -> Double {
+        Self.clampPayload(payloadHeight, available: available)
+    }
+
+    /// Sets the payload pane's height, within what a pane `available` points tall allows.
+    public mutating func resizePayload(to height: Double, available: Double) {
+        payloadHeight = Self.clampPayload(height, available: available)
+    }
+
+    private static func clampPayload(_ height: Double, available: Double) -> Double {
+        let maximum = max(minimumPayloadHeight, available - minimumStreamHeight)
+        return min(max(height, minimumPayloadHeight), maximum)
     }
 }
 

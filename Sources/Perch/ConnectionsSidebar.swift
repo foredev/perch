@@ -9,6 +9,7 @@ import SwiftUI
 struct ConnectionsSidebar: View {
     let model: AppModel
     @Binding var editing: EditorTarget?
+    @Environment(\.subscriptionEditor) private var subscriptionEditor
 
     @State private var indicator: DropPlacement?
     @State private var renaming: UUID?
@@ -64,13 +65,19 @@ struct ConnectionsSidebar: View {
             if let profile = model.selectedProfile {
                 Section("Subscriptions") {
                     if profile.subscriptions.isEmpty {
-                        Text("No subscriptions yet")
+                        Text("Not subscribed to anything yet")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(profile.subscriptions) { subscription in
                         SubscriptionRow(model: model, profileID: profile.id, subscription: subscription)
                     }
-                    SubscriptionField(model: model, profileID: profile.id)
+                    Button {
+                        subscriptionEditor?()
+                    } label: {
+                        Label("Add Subscription…", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Subscribe to a topic on this broker (⌘L)")
                 }
                 // Subscriptions are controls, not destinations. Keeping them out of the
                 // selection is the binding's job, not selectionDisabled's — see the note
@@ -445,42 +452,58 @@ struct StateDot: View {
     }
 }
 
-/// One subscription: colour dot, filter, QoS, and a menu to mute or remove it.
+/// One subscription: status dot, filter, QoS, and controls to pause, mute or remove it.
+///
+/// Pausing unsubscribes but keeps the filter, for turning a noisy topic off and on.
+/// Muting keeps receiving and only hides it from the stream.
 struct SubscriptionRow: View {
     let model: AppModel
     let profileID: UUID
     let subscription: Subscription
+    @Environment(\.subscriptionEditor) private var editor
     @State private var isHovering = false
 
     var body: some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(subscription.isMuted ? Color.secondary.opacity(0.4) : Color.accentColor)
+                .fill(dotColor)
                 .frame(width: 7, height: 7)
             Text(subscription.filter)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .foregroundStyle(subscription.isMuted ? .secondary : .primary)
-                .help(subscription.isMuted
-                      ? "Muted: still subscribed, hidden from the message stream"
-                      : subscription.filter)
+                .foregroundStyle(subscription.isPaused || subscription.isMuted ? .secondary : .primary)
+                .help(status)
             Spacer(minLength: 4)
             if isHovering {
-                Button {
-                    try? model.setSubscriptionMuted(!subscription.isMuted, id: subscription.id, on: profileID)
-                } label: {
+                Button { editor?(subscription) } label: {
+                    Image(systemName: "pencil")
+                }
+                .buttonStyle(.plain)
+                .help("Edit filter and QoS")
+
+                Button(action: togglePaused) {
+                    Image(systemName: subscription.isPaused ? "play.circle" : "pause.circle")
+                }
+                .buttonStyle(.plain)
+                .help(subscription.isPaused
+                      ? "Resume: subscribe to this filter again"
+                      : "Pause: stop receiving this filter, but keep it in the list")
+
+                Button(action: toggleMuted) {
                     Image(systemName: subscription.isMuted ? "speaker.slash" : "speaker.wave.2")
                 }
                 .buttonStyle(.plain)
-                .help(subscription.isMuted ? "Unmute" : "Mute — keep subscribed but hide from the stream")
+                .help(subscription.isMuted ? "Unmute" : "Mute: keep receiving, but hide from the stream")
 
-                Button {
-                    try? model.deleteSubscription(subscription.id, on: profileID)
-                } label: {
+                Button(action: remove) {
                     Image(systemName: "minus.circle")
                 }
                 .buttonStyle(.plain)
                 .help("Unsubscribe and remove")
+            } else if subscription.isPaused {
+                Text("Paused")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
             }
             Text("\(subscription.qos.rawValue)")
                 .font(.caption)
@@ -489,10 +512,11 @@ struct SubscriptionRow: View {
                 .help("QoS \(subscription.qos.rawValue)")
         }
         .onHover { isHovering = $0 }
+        .onTapGesture(count: 2) { editor?(subscription) }
         .contextMenu {
-            Button(subscription.isMuted ? "Unmute" : "Mute") {
-                try? model.setSubscriptionMuted(!subscription.isMuted, id: subscription.id, on: profileID)
-            }
+            Button("Edit…") { editor?(subscription) }
+            Button(subscription.isPaused ? "Resume" : "Pause", action: togglePaused)
+            Button(subscription.isMuted ? "Unmute" : "Mute", action: toggleMuted)
             Menu("QoS") {
                 ForEach(QoS.allCases, id: \.self) { qos in
                     Button("\(qos.rawValue)") {
@@ -503,72 +527,31 @@ struct SubscriptionRow: View {
                 }
             }
             Divider()
-            Button("Unsubscribe", role: .destructive) {
-                try? model.deleteSubscription(subscription.id, on: profileID)
-            }
-        }
-    }
-}
-
-/// Adds a subscription. Inline in the list rather than behind a sheet: subscribing is the
-/// main thing a person does with an MQTT client, so it should cost one field and Return.
-struct SubscriptionField: View {
-    let model: AppModel
-    let profileID: UUID
-    @State private var filter = ""
-    @State private var qos: QoS = .atMostOnce
-    @State private var error: String?
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Image(systemName: "plus")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                TextField("Add filter, e.g. sensors/#", text: $filter)
-                    .textFieldStyle(.plain)
-                    .font(.system(.callout, design: .monospaced))
-                    .focused($focused)
-                    .onSubmit(add)
-                qosPicker
-            }
-            if let error {
-                Text(error)
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
-            }
+            Button("Unsubscribe and Remove", role: .destructive, action: remove)
         }
     }
 
-    /// A segmented picker rather than a popup. QoS has exactly three values and they are
-    /// one character wide, so a menu was two clicks and a hidden list to choose between
-    /// things that all fit on screen at once. Mini size keeps it inside a 220pt sidebar.
-    private var qosPicker: some View {
-        Picker("Quality of service", selection: $qos) {
-            ForEach(QoS.allCases, id: \.self) { level in
-                Text("\(level.rawValue)").tag(level)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.mini)
-        .fixedSize()
-        .help("Quality of service to request — Return subscribes")
+    private var dotColor: Color {
+        if subscription.isPaused { return .clear }
+        return subscription.isMuted ? Color.secondary.opacity(0.4) : Color.accentColor
     }
 
-    private func add() {
-        let trimmed = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        do {
-            try model.addSubscription(filter: trimmed, qos: qos, on: profileID)
-            filter = ""
-            error = nil
-            // Keep focus: adding several filters in a row is the common case.
-            focused = true
-        } catch {
-            self.error = error.localizedDescription
-        }
+    private var status: String {
+        if subscription.isPaused { return "Paused: not subscribed. Resume to receive it again." }
+        if subscription.isMuted { return "Muted: still subscribed, hidden from the message stream" }
+        return subscription.filter
+    }
+
+    private func togglePaused() {
+        try? model.setSubscriptionPaused(!subscription.isPaused, id: subscription.id, on: profileID)
+    }
+
+    private func toggleMuted() {
+        try? model.setSubscriptionMuted(!subscription.isMuted, id: subscription.id, on: profileID)
+    }
+
+    private func remove() {
+        try? model.deleteSubscription(subscription.id, on: profileID)
     }
 }
 

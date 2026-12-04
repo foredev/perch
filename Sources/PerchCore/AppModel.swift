@@ -254,7 +254,7 @@ public final class AppModel {
     /// unsubscribe. Leaving them out meant a muted filter was silently dropped on the
     /// next connect, so unmuting needed a round trip and history had a hole in it.
     public func subscriptionsToApply(for id: UUID) -> [Subscription] {
-        profiles.first { $0.id == id }?.subscriptions.filter { !$0.filter.isEmpty } ?? []
+        profiles.first { $0.id == id }?.subscriptions.filter(\.isActive) ?? []
     }
 
     /// Manual resubscribe, for the Connection ▸ Resubscribe command. Normal connects do
@@ -330,6 +330,7 @@ public final class AppModel {
             // Subscribing twice to the same filter means the broker sends everything twice.
             profile.subscriptions[index].qos = qos
             profile.subscriptions[index].isMuted = false
+            profile.subscriptions[index].isPaused = false
         } else {
             profile.subscriptions.append(subscription)
         }
@@ -337,6 +338,10 @@ public final class AppModel {
         applySubscriptions(on: id)
     }
 
+    /// Changes a subscription's filter or QoS.
+    ///
+    /// A changed filter is unsubscribed at the broker before the new one is sent:
+    /// subscribing to the new filter alone would leave the old one delivering.
     public func updateSubscription(_ subscription: Subscription, on id: UUID) throws {
         guard var profile = profiles.first(where: { $0.id == id }) else { return }
         var updated = subscription
@@ -344,9 +349,21 @@ public final class AppModel {
         try updated.validate()
 
         guard let index = profile.subscriptions.firstIndex(where: { $0.id == updated.id }) else { return }
+        if profile.subscriptions.contains(where: { $0.id != updated.id && $0.filter == updated.filter }) {
+            // Two entries for one filter would make the broker deliver everything twice.
+            throw SubscriptionError.duplicateFilter
+        }
+        let previousFilter = profile.subscriptions[index].filter
         profile.subscriptions[index] = updated
         try save(profile, password: nil)
-        applySubscriptions(on: id)
+
+        guard let connection = connections[id], state(for: id).isConnected else { return }
+        Task {
+            if previousFilter != updated.filter {
+                await connection.unsubscribe(from: [previousFilter])
+            }
+            await subscribe(id)
+        }
     }
 
     /// Removes a subscription and tells the broker to stop sending it.
@@ -375,6 +392,32 @@ public final class AppModel {
 
         profile.subscriptions[index].isMuted = muted
         try save(profile, password: nil)
+    }
+
+    /// Pausing unsubscribes at the broker but keeps the filter, so it can be resumed with
+    /// one click instead of being typed again. Unlike muting, nothing arrives while paused.
+    public func setSubscriptionPaused(_ paused: Bool, id subscriptionID: UUID, on id: UUID) throws {
+        guard var profile = profiles.first(where: { $0.id == id }),
+              let index = profile.subscriptions.firstIndex(where: { $0.id == subscriptionID })
+        else { return }
+
+        profile.subscriptions[index].isPaused = paused
+        let subscription = profile.subscriptions[index]
+        try save(profile, password: nil)
+
+        guard let connection = connections[id], state(for: id).isConnected else { return }
+        Task {
+            if paused {
+                await connection.unsubscribe(from: [subscription.filter])
+            } else {
+                do {
+                    try await connection.subscribe([subscription])
+                } catch {
+                    lastError = error.localizedDescription
+                }
+            }
+            await refresh(id)
+        }
     }
 
     /// Re-applies a profile's subscriptions to its live connection, if any.

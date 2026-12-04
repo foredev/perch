@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import PerchCore
 
@@ -109,6 +110,48 @@ import Testing
         #expect(restored.sidebar.currentWidth == 260)
         #expect(restored.topicTree.isCollapsed)
         #expect(restored == layout)
+    }
+
+    @Test func payloadHeightIsRemembered() throws {
+        var layout = LayoutState()
+        layout.resizePayload(to: 420, available: 900)
+
+        let restored = try LayoutState(storedValue: layout.storedValue)
+
+        #expect(restored.payloadHeight == 420)
+    }
+
+    @Test func payloadPaneLeavesRoomForTheMessageList() {
+        var layout = LayoutState()
+
+        layout.resizePayload(to: 2_000, available: 700)
+        #expect(layout.payloadHeight == 700 - LayoutState.minimumStreamHeight)
+
+        layout.resizePayload(to: 10, available: 700)
+        #expect(layout.payloadHeight == LayoutState.minimumPayloadHeight)
+    }
+
+    @Test func aSavedPayloadHeightShrinksToFitASmallerWindowWithoutBeingForgotten() {
+        var layout = LayoutState()
+        layout.resizePayload(to: 500, available: 1_000)
+
+        #expect(layout.payloadHeight(fitting: 400) == 400 - LayoutState.minimumStreamHeight)
+        #expect(layout.payloadHeight == 500)
+    }
+
+    @Test func aLayoutSavedBeforePayloadHeightExistedKeepsItsPanes() throws {
+        var old = LayoutState()
+        old.sidebar.resize(to: 300)
+        old.topicTree.collapse()
+        var json = try #require(try JSONSerialization.jsonObject(with: Data(old.storedValue.utf8)) as? [String: Any])
+        json.removeValue(forKey: "payloadHeight")
+        let stored = try #require(String(data: JSONSerialization.data(withJSONObject: json), encoding: .utf8))
+
+        let restored = try LayoutState(storedValue: stored)
+
+        #expect(restored.sidebar.currentWidth == 300)
+        #expect(restored.topicTree.isCollapsed)
+        #expect(restored.payloadHeight == LayoutState.defaultPayloadHeight)
     }
 
     @Test func corruptStoredValueFallsBackToDefaults() {
