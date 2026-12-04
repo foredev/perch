@@ -5,6 +5,9 @@ import Security
 public struct KeychainSecretStore: SecretStore {
     public let service: String
 
+    /// The capital P is deliberate. The bundle ID became `dev.fore.perch` to match the App
+    /// Store registration, but passwords already saved live under this service name, and
+    /// changing it would make every existing install forget them.
     public init(service: String = "dev.fore.Perch") {
         self.service = service
     }

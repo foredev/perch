@@ -61,11 +61,7 @@ struct PublishPanel: View {
                 .pickerStyle(.segmented)
 
                 if draft.input.format == .file {
-                    HStack {
-                        TextField("Path", text: $draft.input.text, prompt: Text("/path/to/payload.bin"))
-                            .font(.system(.callout, design: .monospaced))
-                        Button("Choose…") { chooseFile() }
-                    }
+                    fileRow
                 } else {
                     TextEditor(text: $draft.input.text)
                         .font(.system(.callout, design: .monospaced))
@@ -105,6 +101,19 @@ struct PublishPanel: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// The file to send. A file picked with Choose… is readable for the rest of the
+    /// session. If the path still fails (text carried over from another format, say), the
+    /// footer shows PayloadInput's message, which points back at Choose….
+    private var fileRow: some View {
+        ChosenFileField(
+            title: "File",
+            path: draft.input.text.trimmingCharacters(in: .whitespacesAndNewlines),
+            removeHelp: "Remove the file",
+            choose: chooseFile,
+            remove: { draft.input.text = "" }
+        )
     }
 
     private var propertiesSection: some View {

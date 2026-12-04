@@ -118,27 +118,9 @@ struct BrokerEditor: View {
     /// Shown only for encrypted transports: these fields mean nothing otherwise.
     private var tlsSection: some View {
         Section("TLS") {
-            fileRow(
-                "CA certificate",
-                path: Binding(
-                    get: { profile.tls?.caCertificatePath ?? "" },
-                    set: { setTLS { $0.caCertificatePath = $1 } ($0) }
-                )
-            )
-            fileRow(
-                "Client certificate",
-                path: Binding(
-                    get: { profile.tls?.clientCertificatePath ?? "" },
-                    set: { setTLS { $0.clientCertificatePath = $1 } ($0) }
-                )
-            )
-            fileRow(
-                "Client key",
-                path: Binding(
-                    get: { profile.tls?.clientKeyPath ?? "" },
-                    set: { setTLS { $0.clientKeyPath = $1 } ($0) }
-                )
-            )
+            ForEach(TLSFile.allCases, id: \.self) { file in
+                fileRow(file)
+            }
 
             if let tls = profile.tls, tls.usesMutualTLS {
                 Label("Mutual TLS: the client certificate will be presented to the broker",
@@ -149,11 +131,7 @@ struct BrokerEditor: View {
 
             Toggle("Allow untrusted certificates", isOn: Binding(
                 get: { profile.tls?.allowUntrusted ?? false },
-                set: { isOn in
-                    var tls = profile.tls ?? TLSConfig()
-                    tls.allowUntrusted = isOn
-                    profile.tls = tls
-                }
+                set: { isOn in updateTLS { $0.allowUntrusted = isOn } }
             ))
             if profile.tls?.allowUntrusted == true {
                 Label("Certificates are not verified. Anyone on the network path can read and alter this traffic.",
@@ -171,42 +149,50 @@ struct BrokerEditor: View {
         }
     }
 
-    private func fileRow(_ title: String, path: Binding<String>) -> some View {
-        HStack {
-            TextField(title, text: path)
-                .font(.system(.caption, design: .monospaced))
-            Button("Choose…") {
-                let panel = NSOpenPanel()
-                panel.allowsMultipleSelection = false
-                panel.canChooseDirectories = false
-                if panel.runModal() == .OK, let url = panel.url {
-                    path.wrappedValue = url.path
-                }
-            }
-            .font(.caption)
-            if !path.wrappedValue.isEmpty {
-                Button {
-                    path.wrappedValue = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
-                }
-                .buttonStyle(.plain)
+    /// One TLS file. Only a file picked in the open panel comes with a bookmark that lets
+    /// Perch read it again on a later launch.
+    private func fileRow(_ file: TLSFile) -> some View {
+        let reference = profile.tls?[file]
+        return VStack(alignment: .leading, spacing: 4) {
+            ChosenFileField(
+                title: file.label,
+                path: reference?.path,
+                removeHelp: "Remove the \(file.label.lowercased())",
+                choose: { choose(file) },
+                remove: { updateTLS { $0[file] = nil } }
+            )
+            if reference?.needsBookmark == true {
+                // Profiles saved before the sandbox hold a bare path, which the sandbox
+                // will not open. Choosing the file again records the permission.
+                Label("Choose this file again so Perch can read it.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
             }
         }
     }
 
-    /// Writes one TLS field, creating the configuration on first use and clearing it again
-    /// when nothing is set, so an unused profile carries no empty TLS block.
-    private func setTLS(_ apply: @escaping (inout TLSConfig, String?) -> Void) -> (String) -> Void {
-        { value in
-            var tls = profile.tls ?? TLSConfig()
-            apply(&tls, value.isEmpty ? nil : value)
-            let isEmpty = tls.caCertificatePath == nil
-                && tls.clientCertificatePath == nil
-                && tls.clientKeyPath == nil
-                && !tls.allowUntrusted
-            profile.tls = isEmpty ? nil : tls
+    private func choose(_ file: TLSFile) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Choose the \(file.label.lowercased()) for this broker."
+        if let current = profile.tls?[file] {
+            panel.directoryURL = URL(fileURLWithPath: current.path).deletingLastPathComponent()
         }
+        // The bookmark must be made now, while the panel's grant is fresh; it is what
+        // carries the permission into later launches.
+        if panel.runModal() == .OK, let url = panel.url {
+            updateTLS { $0[file] = .chosen(url) }
+        }
+    }
+
+    /// Changes the TLS configuration, creating it on first use and clearing it again when
+    /// nothing is set, so an unused profile carries no empty TLS block.
+    private func updateTLS(_ apply: (inout TLSConfig) -> Void) {
+        var tls = profile.tls ?? TLSConfig()
+        apply(&tls)
+        profile.tls = tls.isEmpty ? nil : tls
     }
 
     private func save() {

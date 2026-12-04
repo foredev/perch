@@ -26,6 +26,8 @@ public enum PayloadInputError: Error, LocalizedError, Sendable, Equatable {
     case invalidHexCharacter(Character)
     case invalidBase64
     case unreadableFile(path: String, reason: String)
+    /// The sandbox refused a typed path. Only a file picked with Choose… is readable.
+    case needsPermission(path: String)
     case tooLarge(bytes: Int, limit: Int)
 
     public var errorDescription: String? {
@@ -40,6 +42,8 @@ public enum PayloadInputError: Error, LocalizedError, Sendable, Equatable {
             "Not valid base64"
         case let .unreadableFile(path, reason):
             "Could not read \(path): \(reason)"
+        case let .needsPermission(path):
+            "Perch needs permission to read \(FileReference(path: path).displayName). Use Choose… to pick the file."
         case let .tooLarge(bytes, limit):
             "Payload is \(bytes / (1 << 20)) MB; the limit is \(limit / (1 << 20)) MB"
         }
@@ -121,6 +125,11 @@ public struct PayloadInput: Sendable, Equatable {
             do {
                 return try Data(contentsOf: URL(fileURLWithPath: path))
             } catch {
+                // In the sandbox a typed path is unreadable even when the file is there;
+                // only a file picked with Choose… carries permission for this session.
+                if FileAccessError.isPermissionDenied(error) {
+                    throw PayloadInputError.needsPermission(path: path)
+                }
                 throw PayloadInputError.unreadableFile(path: path, reason: (error as NSError).localizedDescription)
             }
         }

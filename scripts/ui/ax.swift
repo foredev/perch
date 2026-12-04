@@ -25,7 +25,7 @@ func describe(_ element: AXUIElement) -> String {
     return parts.isEmpty ? role : "\(role): \(parts.joined(separator: " | "))"
 }
 
-guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "dev.fore.Perch" }) else {
+guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "dev.fore.perch" }) else {
     print("Perch is not running"); exit(1)
 }
 let root = AXUIElementCreateApplication(app.processIdentifier)
