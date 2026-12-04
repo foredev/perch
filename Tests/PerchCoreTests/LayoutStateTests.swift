@@ -154,6 +154,32 @@ import Testing
         #expect(restored.payloadHeight == LayoutState.defaultPayloadHeight)
     }
 
+    @Test func thePublishPanelStartsClosedAndIsRemembered() throws {
+        #expect(LayoutState().isPublishPanelOpen == false)
+
+        var layout = LayoutState()
+        layout.isPublishPanelOpen = true
+        let restored = try LayoutState(storedValue: layout.storedValue)
+
+        #expect(restored.isPublishPanelOpen)
+    }
+
+    @Test func aLayoutSavedBeforeThePublishPanelExistedStillDecodes() throws {
+        // Written by the previous release, which had no publish panel field.
+        let stored = """
+        {"sidebar":{"isCollapsed":false,"minimumWidth":180,"maximumWidth":480,"expandedWidth":310},\
+        "topicTree":{"isCollapsed":true,"minimumWidth":200,"maximumWidth":700,"expandedWidth":320},\
+        "payloadHeight":400}
+        """
+
+        let restored = try LayoutState(storedValue: stored)
+
+        #expect(restored.sidebar.currentWidth == 310)
+        #expect(restored.topicTree.isCollapsed)
+        #expect(restored.payloadHeight == 400)
+        #expect(restored.isPublishPanelOpen == false)
+    }
+
     @Test func corruptStoredValueFallsBackToDefaults() {
         let restored = try? LayoutState(storedValue: "not-json")
 

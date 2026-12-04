@@ -2,9 +2,21 @@ import Foundation
 import MQTTNIO
 import NIOCore
 
-public enum BrokerConnectionError: Error, Equatable, Sendable {
+public enum BrokerConnectionError: Error, Equatable, Sendable, LocalizedError {
     case notConnected
     case invalidSubscription(filter: String, reason: String)
+    /// The broker refused the subscription a request's replies would arrive on, as an
+    /// ACL denial does.
+    case replySubscriptionRefused(topic: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notConnected: "Not connected"
+        // Left to the default rendering, which the event log already shows for it.
+        case .invalidSubscription: nil
+        case let .replySubscriptionRefused(topic): "The broker refused to subscribe to \(topic), so no reply can arrive"
+        }
+    }
 }
 
 /// One broker connection: owns its `MQTTClient`, tracks state, and records every
@@ -20,6 +32,16 @@ public actor BrokerConnection {
     /// Everything received on this connection. Shared with the UI, which drains it per
     /// frame rather than reading it per message.
     public let store: MessageStore
+    /// Pairs MQTT 5 replies with the sends that asked for them. Fed from the same
+    /// listener as the store.
+    public let replies: ReplyTracker
+    /// Response topics that recent sends in this session wait on. Kept even while a saved
+    /// subscription covers one, so pausing or deleting that subscription hands the topic
+    /// back to a reply subscription instead of silently losing the replies.
+    private var replyTopics: [String] = []
+    /// The reply topics Perch itself subscribed to, not the user. Never saved to the
+    /// profile, and forgotten when the user disconnects.
+    public private(set) var transientFilters: [String] = []
 
     private let secrets: any SecretStore
     private let backoff: BackoffPolicy
@@ -65,13 +87,15 @@ public actor BrokerConnection {
         secrets: any SecretStore,
         backoff: BackoffPolicy = .default,
         eventCapacity: Int = 500,
-        store: MessageStore = MessageStore()
+        store: MessageStore = MessageStore(),
+        replies: ReplyTracker = ReplyTracker()
     ) {
         self.profile = profile
         self.secrets = secrets
         self.backoff = backoff
         self.eventLog = EventLog(capacity: eventCapacity)
         self.store = store
+        self.replies = replies
     }
 
     // MARK: - Observation
@@ -167,6 +191,10 @@ public actor BrokerConnection {
             installCloseListener(for: client)
             installPublishListener(for: client)
             await applyProfileSubscriptions()
+            // The broker may have started a clean session, so nothing Perch subscribed to
+            // for replies can be assumed to still be there.
+            transientFilters = []
+            await restoreReplySubscriptions()
         } catch {
             await shutDown(client)
             guard generation == clientGeneration else { return }
@@ -182,15 +210,21 @@ public actor BrokerConnection {
         reconnectTask?.cancel()
         reconnectTask = nil
         attempt = 0
+        // A deliberate disconnect ends the session the reply subscriptions were for.
+        replyTopics = []
+        transientFilters = []
         await tearDownClient()
         record(.disconnected(reason: nil))
         transition(to: .disconnected)
     }
 
-    public func subscribe(_ subscriptions: [Subscription]) async throws {
+    /// Returns the filters the broker granted. A refused one is recorded as an event and
+    /// left out, rather than failing the ones that were granted.
+    @discardableResult
+    public func subscribe(_ subscriptions: [Subscription]) async throws -> [String] {
         guard let client, client.isActive() else { throw BrokerConnectionError.notConnected }
         let active = subscriptions.filter { !$0.filter.isEmpty }
-        guard !active.isEmpty else { return }
+        guard !active.isEmpty else { return [] }
 
         for subscription in active {
             do {
@@ -219,6 +253,7 @@ public actor BrokerConnection {
         if !granted.isEmpty {
             record(.subscribed(granted: granted))
         }
+        return granted.map(\.filter)
     }
 
     /// Tells the broker to stop sending a filter.
@@ -235,7 +270,15 @@ public actor BrokerConnection {
                 filter: filters.joined(separator: ", "),
                 reason: "unsubscribe failed: " + description(of: error)
             ))
+            return
         }
+        // Unsubscribing a filter also ends a reply subscription on the same filter, and
+        // stops covering reply topics beneath it. Sends still waiting must not lose their
+        // replies to the user tidying up their subscriptions. The filters are ignored by
+        // name because the profile update that removed or paused them may not have
+        // reached this actor yet.
+        transientFilters.removeAll { filters.contains($0) }
+        await restoreReplySubscriptions(ignoring: Set(filters))
     }
 
     public func publish(_ publish: SavedPublish) async throws {
@@ -260,6 +303,72 @@ public actor BrokerConnection {
             )
         }
         record(.published(topic: publish.topic, bytes: publish.payload.count))
+    }
+
+    /// Makes sure replies sent to `responseTopic` reach this connection.
+    ///
+    /// Subscribes only when no active saved subscription already covers the topic, and
+    /// never touches the profile: the subscription lasts for the session. Throws when the
+    /// broker refuses it, so the send is not shown waiting for a reply that cannot come.
+    public func subscribeForReplies(on responseTopic: String) async throws {
+        guard let client, client.isActive() else { throw BrokerConnectionError.notConnected }
+        let isNew = !replyTopics.contains(responseTopic)
+        if isNew { replyTopics.append(responseTopic) }
+        do {
+            try await subscribeReplyTopics([responseTopic])
+        } catch {
+            if isNew { replyTopics.removeAll { $0 == responseTopic } }
+            throw error
+        }
+    }
+
+    /// Ends reply subscriptions no recent send waits on any more.
+    ///
+    /// Called after every send. Without it, a command sent to hundreds of devices with a
+    /// templated response topic would leave hundreds of broker subscriptions behind, all
+    /// re-sent on every reconnect.
+    public func releaseUnusedReplySubscriptions() async {
+        let needed = replies.responseTopics()
+        let stale = replyTopics.filter { !needed.contains($0) }
+        guard !stale.isEmpty else { return }
+        replyTopics.removeAll { stale.contains($0) }
+        let unused = transientFilters.filter { stale.contains($0) }
+        transientFilters.removeAll { unused.contains($0) }
+        // A saved subscription on the same filter is the user's own; unsubscribing would
+        // end it too.
+        let toDrop = unused.filter { filter in
+            !profile.subscriptions.contains { $0.isActive && $0.filter == filter }
+        }
+        await unsubscribe(from: toDrop)
+    }
+
+    /// Subscribes to the reply topics no reply subscription or active saved subscription
+    /// delivers yet.
+    private func subscribeReplyTopics(_ topics: [String], ignoring ignored: Set<String> = []) async throws {
+        let missing = topics.filter { topic in
+            !transientFilters.contains(topic) && !profile.subscriptions.contains {
+                $0.isActive && !ignored.contains($0.filter) && TopicFilter($0.filter).matches(topic)
+            }
+        }
+        guard !missing.isEmpty else { return }
+        let granted = try await subscribe(missing.map { Subscription(filter: $0, qos: .atLeastOnce) })
+        transientFilters.append(contentsOf: missing.filter(granted.contains))
+        if let refused = missing.first(where: { !granted.contains($0) }) {
+            throw BrokerConnectionError.replySubscriptionRefused(topic: refused)
+        }
+    }
+
+    /// Restores reply subscriptions after a reconnect or an unsubscribe, so a request
+    /// sent just before either still gets its answer.
+    private func restoreReplySubscriptions(ignoring ignored: Set<String> = []) async {
+        guard !replyTopics.isEmpty else { return }
+        do {
+            try await subscribeReplyTopics(replyTopics, ignoring: ignored)
+        } catch BrokerConnectionError.replySubscriptionRefused {
+            // Already in the event log: subscribe records every refusal.
+        } catch {
+            record(.subscribeRejected(filter: replyTopics.joined(separator: ", "), reason: description(of: error)))
+        }
     }
 
     /// Re-applies the profile's subscriptions after every successful connect.
@@ -361,17 +470,23 @@ public actor BrokerConnection {
     /// Perch's own actors or on the UI.
     private func installPublishListener(for client: MQTTClient) {
         let store = store
+        let replies = replies
         client.addPublishListener(named: "perch.\(profile.id.uuidString)") { result in
             guard case let .success(publish) = result else { return }
             var buffer = publish.payload
             let payload = buffer.readData(length: buffer.readableBytes) ?? Data()
+            let properties = MessageProperties(publish.properties)
+            let now = Date()
             store.ingest(
                 topic: publish.topicName,
                 payload: payload,
                 qos: QoS(rawValue: Int(publish.qos.rawValue)) ?? .atMostOnce,
                 retained: publish.retain,
-                properties: MessageProperties(publish.properties)
+                properties: properties,
+                at: now
             )
+            // Returns at once for the many messages without correlation data.
+            replies.ingest(topic: publish.topicName, payload: payload, properties: properties, at: now)
         }
     }
 

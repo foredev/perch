@@ -567,6 +567,310 @@ final class BrokerIntegrationTests {
         #expect(received.retained)
     }
 
+    @Test func anMQTT5RequestIsPairedWithItsReply() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PerchTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        // A device that answers every request on its response topic, echoing the
+        // correlation data, the way an MQTT 5 responder does.
+        let responder = connection(profile(
+            name: "responder",
+            version: .v5,
+            subscriptions: [Subscription(filter: "requests/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await responder.disconnect() } }
+        await responder.connect()
+
+        let model = await AppModel(
+            profileStore: ProfileStore(directory: directory),
+            secrets: secrets,
+            networkMonitor: NoNetworkMonitor()
+        )
+        let requester = profile(name: "requester", version: .v5)
+        try await model.save(requester, password: nil)
+        await model.connect(requester.id)
+
+        var draft = PublishDraft(topic: "requests/{device}/ping", input: PayloadInput(format: .text, text: "ping"))
+        draft.properties.responseTopic = "replies/{device}"
+        draft.placeholderValues = ["device": "unit-7"]
+        let error = await model.publish(draft, on: requester.id)
+        #expect(error == nil)
+
+        let store = await responder.store
+        for _ in 0..<40 where store.statistics.messageCount == 0 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let request = try #require(store.ring.mostRecent(1).first)
+        // Perch made up correlation data, since the draft had none.
+        let correlation = try #require(request.properties.correlationData)
+        #expect(correlation.count == 16)
+        #expect(request.properties.responseTopic == "replies/unit-7")
+
+        var answer = MessageProperties()
+        answer.correlationData = correlation
+        try await responder.publish(SavedPublish(
+            name: "pong",
+            topic: "replies/unit-7",
+            payload: Data("pong".utf8),
+            qos: .atLeastOnce,
+            properties: answer
+        ))
+
+        var sent: SentMessage?
+        for _ in 0..<40 {
+            sent = await model.latestSend(for: requester.id)
+            if sent?.replies.isEmpty == false { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let reply = try #require(sent?.replies.first)
+        #expect(sent?.topic == "requests/unit-7/ping")
+        #expect(reply.topic == "replies/unit-7")
+        #expect(reply.payload == Data("pong".utf8))
+        #expect(reply.latency >= 0)
+
+        // The reply subscription is for this session only: the profile is unchanged.
+        #expect(await model.profiles.first { $0.id == requester.id }?.subscriptions.isEmpty == true)
+        await model.disconnect(requester.id)
+    }
+
+    @Test func aSavedSubscriptionCoveringTheResponseTopicIsReusedNotDuplicated() async throws {
+        let connection = connection(profile(
+            name: "covered",
+            version: .v5,
+            subscriptions: [Subscription(filter: "replies/#", qos: .atLeastOnce)]
+        ))
+        defer { Task { await connection.disconnect() } }
+        await connection.connect()
+
+        try await connection.subscribeForReplies(on: "replies/unit-7")
+        #expect(await connection.transientFilters.isEmpty)
+
+        try await connection.subscribeForReplies(on: "other/unit-7")
+        try await connection.subscribeForReplies(on: "other/unit-7")
+        #expect(await connection.transientFilters == ["other/unit-7"])
+        #expect(await subscribedEvents(connection).count == 2)
+
+        await connection.disconnect()
+        #expect(await connection.transientFilters.isEmpty)
+    }
+
+    // MARK: - Request/response edge cases
+
+    private func temporaryModel() async throws -> (AppModel, URL) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PerchTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let model = await AppModel(
+            profileStore: ProfileStore(directory: directory),
+            secrets: secrets,
+            networkMonitor: NoNetworkMonitor()
+        )
+        return (model, directory)
+    }
+
+    /// A device listening for requests, the way an MQTT 5 responder does.
+    private func responder() async -> BrokerConnection {
+        let responder = connection(profile(
+            name: "responder-\(UUID().uuidString.prefix(6))",
+            version: .v5,
+            subscriptions: [Subscription(filter: "requests/#", qos: .atLeastOnce)]
+        ))
+        await responder.connect()
+        return responder
+    }
+
+    /// The newest request the responder has received, once it has received `count`.
+    private func latestRequest(on responder: BrokerConnection, count: Int = 1) async throws -> Message {
+        let store = await responder.store
+        for _ in 0..<100 where store.statistics.messageCount < count {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return try #require(store.ring.mostRecent(1).first)
+    }
+
+    /// Answers a request on its response topic, echoing its correlation data.
+    private func answer(_ request: Message, from responder: BrokerConnection) async throws {
+        var properties = MessageProperties()
+        properties.correlationData = request.properties.correlationData
+        try await responder.publish(SavedPublish(
+            name: "pong",
+            topic: try #require(request.properties.responseTopic),
+            payload: Data("pong".utf8),
+            qos: .atLeastOnce,
+            properties: properties
+        ))
+    }
+
+    @MainActor
+    private static func firstReply(on model: AppModel, id: UUID) async throws -> Reply? {
+        for _ in 0..<100 {
+            if let reply = model.latestSend(for: id)?.replies.first { return reply }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return nil
+    }
+
+    /// Waits until the model's event log shows `filter` subscribed `times` times.
+    @MainActor
+    private static func waitForSubscription(_ filter: String, times: Int, on model: AppModel, id: UUID) async throws {
+        for _ in 0..<100 {
+            let count = model.events(for: id).filter {
+                if case let .subscribed(granted) = $0.kind { granted.contains { $0.filter == filter } } else { false }
+            }.count
+            if count >= times { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        Issue.record("\(filter) was not subscribed \(times) times")
+    }
+
+    private func request(device: String = "unit-7") -> PublishDraft {
+        var draft = PublishDraft(topic: "requests/{device}/ping", input: PayloadInput(format: .text, text: "ping"))
+        draft.properties.responseTopic = "replies/{device}"
+        draft.placeholderValues = ["device": device]
+        return draft
+    }
+
+    @Test func onMQTT311AResponseTopicMakesNoRequest() async throws {
+        let (model, directory) = try await temporaryModel()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let responder = await responder()
+        defer { Task { await responder.disconnect() } }
+
+        let requester = profile(name: "old-requester", version: .v3_1_1)
+        try await model.save(requester, password: nil)
+        await model.connect(requester.id)
+
+        let error = await model.publish(request(), on: requester.id)
+        #expect(error == nil)
+
+        let sent = try #require(await model.latestSend(for: requester.id))
+        #expect(!sent.expectsReply)
+        #expect(sent.correlationData == nil)
+        // No reply subscription was made, and the profile is as it was.
+        let subscribed = await model.events(for: requester.id).contains {
+            if case .subscribed = $0.kind { true } else { false }
+        }
+        #expect(!subscribed)
+        #expect(await model.profiles.first { $0.id == requester.id }?.subscriptions.isEmpty == true)
+        let received = try await latestRequest(on: responder)
+        #expect(received.properties.responseTopic == nil)
+        #expect(received.properties.correlationData == nil)
+        await model.disconnect(requester.id)
+    }
+
+    @Test func correlationDataTheUserSetIsSentAsIs() async throws {
+        let (model, directory) = try await temporaryModel()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let responder = await responder()
+        defer { Task { await responder.disconnect() } }
+
+        let requester = profile(name: "own-correlation", version: .v5)
+        try await model.save(requester, password: nil)
+        await model.connect(requester.id)
+
+        var draft = request()
+        draft.properties.correlationData = Data("job-42".utf8)
+        #expect(await model.publish(draft, on: requester.id) == nil)
+
+        let received = try await latestRequest(on: responder)
+        #expect(received.properties.correlationData == Data("job-42".utf8))
+        #expect(await model.latestSend(for: requester.id)?.correlationData == Data("job-42".utf8))
+
+        try await answer(received, from: responder)
+        #expect(try await Self.firstReply(on: model, id: requester.id) != nil)
+        await model.disconnect(requester.id)
+    }
+
+    @Test func deletingTheSubscriptionThatCoveredTheResponseTopicKeepsRepliesComing() async throws {
+        let (model, directory) = try await temporaryModel()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let responder = await responder()
+        defer { Task { await responder.disconnect() } }
+
+        let requester = profile(
+            name: "covered-requester",
+            version: .v5,
+            subscriptions: [Subscription(filter: "replies/#", qos: .atLeastOnce)]
+        )
+        try await model.save(requester, password: nil)
+        await model.connect(requester.id)
+        try await Self.waitForSubscription("replies/#", times: 1, on: model, id: requester.id)
+
+        #expect(await model.publish(request(), on: requester.id) == nil)
+        let received = try await latestRequest(on: responder)
+
+        let covering = try #require(await model.profiles.first { $0.id == requester.id }?.subscriptions.first)
+        try await model.deleteSubscription(covering.id, on: requester.id)
+        // The request still waits, so its response topic gets a subscription of its own.
+        try await Self.waitForSubscription("replies/unit-7", times: 1, on: model, id: requester.id)
+
+        try await answer(received, from: responder)
+        #expect(try await Self.firstReply(on: model, id: requester.id)?.topic == "replies/unit-7")
+        await model.disconnect(requester.id)
+    }
+
+    @Test func removingASavedSubscriptionOnTheResponseTopicKeepsRepliesComing() async throws {
+        let (model, directory) = try await temporaryModel()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let responder = await responder()
+        defer { Task { await responder.disconnect() } }
+
+        let requester = profile(name: "same-filter-requester", version: .v5)
+        try await model.save(requester, password: nil)
+        await model.connect(requester.id)
+
+        #expect(await model.publish(request(), on: requester.id) == nil)
+        try await Self.waitForSubscription("replies/unit-7", times: 1, on: model, id: requester.id)
+
+        // The user saves the same filter, then deletes it: the broker drops it for both.
+        try await model.addSubscription(filter: "replies/unit-7", qos: .atLeastOnce, on: requester.id)
+        try await Self.waitForSubscription("replies/unit-7", times: 2, on: model, id: requester.id)
+        let saved = try #require(await model.profiles.first { $0.id == requester.id }?.subscriptions.first)
+        try await model.deleteSubscription(saved.id, on: requester.id)
+        try await Self.waitForSubscription("replies/unit-7", times: 3, on: model, id: requester.id)
+
+        // A later request to the same topic must still be answered.
+        #expect(await model.publish(request(), on: requester.id) == nil)
+        let received = try await latestRequest(on: responder, count: 2)
+        try await answer(received, from: responder)
+        #expect(try await Self.firstReply(on: model, id: requester.id) != nil)
+        await model.disconnect(requester.id)
+    }
+
+    @Test func replySubscriptionsEndWhenNoLoggedSendNeedsThem() async throws {
+        let tracker = ReplyTracker(capacity: 1)
+        let connection = BrokerConnection(
+            profile: profile(name: "release", version: .v5),
+            secrets: secrets,
+            backoff: BackoffPolicy(base: 0.1, factor: 2, cap: 1, jitterFraction: 0),
+            replies: tracker
+        )
+        defer { Task { await connection.disconnect() } }
+        await connection.connect()
+
+        for (index, device) in ["unit-1", "unit-2"].enumerated() {
+            tracker.record(SentMessage(
+                topic: "requests/\(device)/ping",
+                byteCount: 0,
+                qos: .atMostOnce,
+                retain: false,
+                responseTopic: "replies/\(device)",
+                correlationData: Data([UInt8(index)])
+            ))
+            try await connection.subscribeForReplies(on: "replies/\(device)")
+        }
+        #expect(await connection.transientFilters == ["replies/unit-1", "replies/unit-2"])
+
+        // The log holds one send, so only the newest response topic is still needed.
+        await connection.releaseUnusedReplySubscriptions()
+
+        #expect(await connection.transientFilters == ["replies/unit-2"])
+        let events = await connection.eventLog.events
+        #expect(events.contains { $0.kind == .unsubscribed(filters: ["replies/unit-1"]) })
+    }
+
     @Test func disconnectIsNotMistakenForADrop() async throws {
         let connection = connection(profile(name: "graceful"))
         await connection.setAutoReconnect(true)

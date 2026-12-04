@@ -18,6 +18,7 @@ struct TopicTreeView: View {
     @State private var selection: String?
     @State private var search = ""
     @State private var pendingClear: String?
+    @Environment(\.publishActions) private var publishActions
 
     private var outline: TopicOutline? {
         model.store(for: profileID).map { TopicOutline(store: $0) }
@@ -47,6 +48,11 @@ struct TopicTreeView: View {
                     }
                     .listStyle(.inset)
                     .environment(\.defaultMinListRowHeight, 26)
+                    // Space pauses the stream here too, as it does in the stream itself.
+                    .onKeyPress(.space) {
+                        model.togglePause(profileID)
+                        return .handled
+                    }
                 }
             } else {
                 Placeholder(
@@ -134,6 +140,23 @@ struct TopicTreeView: View {
             // stream, wondering what the menu item had done.
             mainTab = .history
         }
+
+        Divider()
+        Button("Publish to This Topic…") {
+            model.setDraftTopic(row.path, for: profileID)
+            publishActions?.open()
+        }
+        // Only commands that fit this node, so every item can be sent as it stands.
+        let matches = model.commands(fitting: row.path, on: profileID)
+        if !matches.isEmpty {
+            Menu("Send") {
+                ForEach(matches) { match in
+                    Button(match.command.name) { publishActions?.sendCommand(match, profileID) }
+                }
+            }
+            .disabled(!model.state(for: profileID).isConnected)
+        }
+
         if row.isRetained {
             Divider()
             Button("Clear Retained Value…", role: .destructive) {

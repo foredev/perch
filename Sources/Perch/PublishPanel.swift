@@ -1,312 +1,491 @@
 import PerchCore
 import SwiftUI
 
-/// Compose and send a message, and keep the ones worth re-firing.
+/// The publish inspector: compose a message for one broker, see what came back, and
+/// keep the messages worth sending again as commands.
+///
+/// The draft lives in the model, one per broker, so switching brokers in the sidebar
+/// swaps the draft along with the header: a half-written message never moves to another
+/// broker. The header and the send button both name the broker, because publishing is
+/// the one thing Perch does that changes state for everybody else.
 struct PublishPanel: View {
     let model: AppModel
     let profileID: UUID
-    @State private var draft = PublishDraft()
-    @State private var saveName = ""
-    @State private var editingMessageID: UUID?
-    @State private var sendResult: SendResult?
+    /// The topic selected in the tree. Fills placeholders and lets a command be sent
+    /// in one click.
+    let selectedTopic: String?
+    /// Narrows the stream to the traffic around a sent topic and shows it.
+    let showReplies: (String) -> Void
+    @Environment(\.publishActions) private var publishActions
+    @State private var sendError: String?
     @State private var confirmingRetained = false
-    @FocusState private var payloadFocused: Bool
+    @State private var isReplyExpanded = false
+    @State private var isPropertiesExpanded = false
 
-    private enum SendResult: Equatable {
-        case sent(topic: String, bytes: Int)
-        case failed(String)
-    }
-
+    private var profile: BrokerProfile? { model.profiles.first { $0.id == profileID } }
+    private var brokerName: String { profile?.name ?? "Broker" }
     private var isConnected: Bool { model.state(for: profileID).isConnected }
+    private var isV5: Bool { profile?.version == .v5 }
+
+    private var draft: PublishDraft { model.draft(for: profileID) }
+
+    private var binding: Binding<PublishDraft> {
+        Binding(
+            get: { model.draft(for: profileID) },
+            set: { model.setDraft($0, for: profileID) }
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            HSplitView {
-                composer
-                    .frame(minWidth: 380)
-                savedList
-                    .frame(minWidth: 180, idealWidth: 220, maxWidth: 320)
+            header
+            Divider()
+            Form {
+                messageSection
+                if draft.hasPlaceholders {
+                    valuesSection
+                }
+                payloadSection
+                replySection
+                if isV5 {
+                    propertiesSection
+                }
+                repliesSection
+                commandsSection
             }
-
-            // Outside the split on purpose. HSplitView sizes a pane to its content's
-            // ideal height and clips what overflows, so a footer stacked under the
-            // form was laid out past the bottom edge: the Publish button existed,
-            // took its keyboard shortcut, and was never on screen.
+            .formStyle(.grouped)
+            Divider()
             footer
         }
+        .onAppear {
+            fillBlanks()
+            if draft.properties.responseTopic != nil { isReplyExpanded = true }
+            if hasProperties { isPropertiesExpanded = true }
+        }
+        // A command loaded from the list or a menu may come with these set; hiding them
+        // behind a closed disclosure would send things the user cannot see.
+        .onChange(of: draft.properties.responseTopic != nil) { _, has in
+            if has { isReplyExpanded = true }
+        }
+        .onChange(of: hasProperties) { _, has in
+            if has { isPropertiesExpanded = true }
+        }
+        .onChange(of: draft.topic) { fillBlanks() }
+        .onChange(of: draft) { sendError = nil }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            StateDot(state: model.state(for: profileID))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(brokerName)
+                    .font(.headline)
+                    .lineLimit(1)
+                if let profile {
+                    Text("\(profile.host):\(String(profile.port))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            Spacer(minLength: 4)
+            Text(isV5 ? "MQTT 5" : "MQTT 3.1.1")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            Button {
+                model.setDraft(PublishDraft(), for: profileID)
+            } label: {
+                Image(systemName: "square.and.pencil")
+            }
+            .buttonStyle(.borderless)
+            .disabled(draft.isBlank)
+            .help("Start a new message")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .help("Messages from this panel go to \(brokerName)")
     }
 
     // MARK: - Composer
 
-    private var composer: some View {
-        Form {
-            Section {
-                TextField("Topic", text: $draft.topic, prompt: Text("devices/unit-7/cmd"))
-                    .font(.system(.body, design: .monospaced))
+    private var messageSection: some View {
+        Section {
+            TextField("Topic", text: binding.topic, prompt: Text("devices/{device}/cmd"))
+                .font(.system(.body, design: .monospaced))
 
-                Picker("QoS", selection: $draft.qos) {
-                    ForEach(QoS.allCases, id: \.self) { qos in
-                        Text("\(qos.rawValue) — \(qosLabel(qos))").tag(qos)
-                    }
+            if Placeholders.contains(draft.topic) {
+                LabeledContent("Sends to") {
+                    Text(draft.resolvedTopic)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
                 }
-                Toggle("Retain", isOn: $draft.retain)
             }
 
-            Section {
-                Picker("Format", selection: $draft.input.format) {
-                    ForEach(PayloadInputFormat.allCases, id: \.self) { format in
-                        Text(format.label).tag(format)
-                    }
+            Picker("QoS", selection: binding.qos) {
+                ForEach(QoS.allCases, id: \.self) { qos in
+                    Text("\(qos.rawValue)").tag(qos).help(qosLabel(qos))
                 }
-                .pickerStyle(.segmented)
-
-                if draft.input.format == .file {
-                    fileRow
-                } else {
-                    TextEditor(text: $draft.input.text)
-                        .font(.system(.callout, design: .monospaced))
-                        .frame(minHeight: 120)
-                        .focused($payloadFocused)
-                        .overlay(alignment: .topLeading) {
-                            if draft.input.text.isEmpty {
-                                Text(placeholder)
-                                    .font(.system(.callout, design: .monospaced))
-                                    .foregroundStyle(.tertiary)
-                                    .padding(.leading, 5)
-                                    .padding(.top, 8)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                }
-
-                LabeledContent("Size") {
-                    if let bytes = draft.input.estimatedByteCount {
-                        // ByteCountFormatStyle renders 0 as "Zero kB", which reads as a
-                        // bug next to an empty editor.
-                        Text(bytes < 1_024
-                             ? "\(bytes) byte\(bytes == 1 ? "" : "s")"
-                             : ByteCountFormatStyle(style: .memory).format(Int64(bytes)))
-                            .monospacedDigit()
-                    } else {
-                        Text("—").foregroundStyle(.secondary)
-                    }
-                }
-                .font(.caption)
-            } header: {
-                Text("Payload")
             }
-
-            if model.selectedProfile?.version == .v5 {
-                propertiesSection
-            }
+            .pickerStyle(.segmented)
+            Toggle("Retain", isOn: binding.retain)
         }
-        .formStyle(.grouped)
     }
 
-    /// The file to send. A file picked with Choose… is readable for the rest of the
-    /// session. If the path still fails (text carried over from another format, say), the
-    /// footer shows PayloadInput's message, which points back at Choose….
-    private var fileRow: some View {
-        ChosenFileField(
-            title: "File",
-            path: draft.input.text.trimmingCharacters(in: .whitespacesAndNewlines),
-            removeHelp: "Remove the file",
-            choose: chooseFile,
-            remove: { draft.input.text = "" }
-        )
+    /// One field per placeholder. Only there when the draft has placeholders.
+    private var valuesSection: some View {
+        Section {
+            ForEach(draft.placeholderNames, id: \.self) { name in
+                TextField("{\(name)}", text: Binding(
+                    get: { model.draft(for: profileID).placeholderValues[name] ?? "" },
+                    set: { binding.wrappedValue.placeholderValues[name] = $0 }
+                ), prompt: Text("value"))
+                .font(.system(.body, design: .monospaced))
+            }
+        } header: {
+            Text("Values")
+        } footer: {
+            if !draft.unfilledPlaceholders.isEmpty, Placeholders.contains(draft.topic) {
+                Text("Selecting a matching topic in the tree fills these in.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var payloadSection: some View {
+        Section {
+            Picker("Format", selection: binding.input.format) {
+                ForEach(PayloadInputFormat.allCases, id: \.self) { format in
+                    Text(format.label).tag(format)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            if draft.input.format == .file {
+                ChosenFileField(
+                    title: "File",
+                    path: draft.input.text.trimmingCharacters(in: .whitespacesAndNewlines),
+                    removeHelp: "Remove the file",
+                    choose: chooseFile,
+                    remove: { binding.wrappedValue.input.text = "" }
+                )
+            } else {
+                TextEditor(text: binding.input.text)
+                    .font(.system(.callout, design: .monospaced))
+                    .frame(minHeight: 110)
+                    .overlay(alignment: .topLeading) {
+                        if draft.input.text.isEmpty {
+                            Text(payloadPrompt)
+                                .font(.system(.callout, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                                .padding(.leading, 5)
+                                .padding(.top, 8)
+                                .allowsHitTesting(false)
+                        }
+                    }
+            }
+
+            LabeledContent("Size") {
+                if let bytes = draft.resolvedInput.estimatedByteCount {
+                    // ByteCountFormatStyle renders 0 as "Zero kB", which reads as a bug
+                    // next to an empty editor.
+                    Text(bytes < 1_024
+                         ? "\(bytes) byte\(bytes == 1 ? "" : "s")"
+                         : ByteCountFormatStyle(style: .memory).format(Int64(bytes)))
+                        .monospacedDigit()
+                } else {
+                    Text("—").foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption)
+        } header: {
+            Text("Payload")
+        }
+    }
+
+    /// Collapsed until used: most messages expect no reply.
+    private var replySection: some View {
+        Section {
+            DisclosureGroup("Expect a reply", isExpanded: $isReplyExpanded) {
+                if isV5 {
+                    TextField("Response topic", text: Binding(
+                        get: { model.draft(for: profileID).properties.responseTopic ?? "" },
+                        set: { binding.wrappedValue.properties.responseTopic = $0.isEmpty ? nil : $0 }
+                    ), prompt: Text("replies/{device}"))
+                    .font(.system(.body, design: .monospaced))
+
+                    Text("Perch listens on the response topic and pairs each reply with this send by its correlation data.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Request and response needs MQTT 5. For devices that answer on a nearby topic, use Show Replies after sending.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var hasProperties: Bool {
+        draft.properties.contentType != nil || !draft.properties.userProperties.isEmpty
     }
 
     private var propertiesSection: some View {
         Section {
-            TextField("Content type", text: Binding(
-                get: { draft.properties.contentType ?? "" },
-                set: { draft.properties.contentType = $0.isEmpty ? nil : $0 }
-            ), prompt: Text("application/json"))
+            DisclosureGroup("MQTT 5 properties", isExpanded: $isPropertiesExpanded) {
+                TextField("Content type", text: Binding(
+                    get: { model.draft(for: profileID).properties.contentType ?? "" },
+                    set: { binding.wrappedValue.properties.contentType = $0.isEmpty ? nil : $0 }
+                ), prompt: Text("application/json"))
 
-            TextField("Response topic", text: Binding(
-                get: { draft.properties.responseTopic ?? "" },
-                set: { draft.properties.responseTopic = $0.isEmpty ? nil : $0 }
-            ))
-
-            ForEach(Array(draft.properties.userProperties.enumerated()), id: \.offset) { index, _ in
-                HStack {
-                    TextField("Name", text: Binding(
-                        get: { draft.properties.userProperties[index].name },
-                        set: { draft.properties.userProperties[index].name = $0 }
-                    ))
-                    TextField("Value", text: Binding(
-                        get: { draft.properties.userProperties[index].value },
-                        set: { draft.properties.userProperties[index].value = $0 }
-                    ))
-                    Button {
-                        draft.properties.userProperties.remove(at: index)
-                    } label: {
-                        Image(systemName: "minus.circle")
+                ForEach(Array(draft.properties.userProperties.enumerated()), id: \.offset) { index, _ in
+                    HStack {
+                        TextField("Name", text: Binding(
+                            get: { userProperty(at: index)?.name ?? "" },
+                            set: { binding.wrappedValue.properties.userProperties[index].name = $0 }
+                        ))
+                        TextField("Value", text: Binding(
+                            get: { userProperty(at: index)?.value ?? "" },
+                            set: { binding.wrappedValue.properties.userProperties[index].value = $0 }
+                        ))
+                        Button {
+                            binding.wrappedValue.properties.userProperties.remove(at: index)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove this user property")
                     }
-                    .buttonStyle(.plain)
+                    .labelsHidden()
+                    .font(.callout)
                 }
+
+                Button {
+                    binding.wrappedValue.properties.userProperties.append(UserProperty(name: "", value: ""))
+                } label: {
+                    Label("Add User Property", systemImage: "plus")
+                }
+                .buttonStyle(.borderless)
                 .font(.callout)
             }
-
-            Button {
-                draft.properties.userProperties.append(UserProperty(name: "", value: ""))
-            } label: {
-                Label("Add user property", systemImage: "plus")
-            }
-            .font(.callout)
-        } header: {
-            Text("MQTT 5 properties")
         }
     }
 
+    /// A removed row can still be asked for while SwiftUI tears it down.
+    private func userProperty(at index: Int) -> UserProperty? {
+        let properties = model.draft(for: profileID).properties.userProperties
+        return properties.indices.contains(index) ? properties[index] : nil
+    }
+
+    // MARK: - Replies
+
+    /// Requests sent the MQTT 5 way, with what came back. Absent until there is one.
+    @ViewBuilder
+    private var repliesSection: some View {
+        let requests = model.recentSends(for: profileID).filter(\.expectsReply).prefix(5)
+        if !requests.isEmpty {
+            Section {
+                ForEach(requests) { request in
+                    RequestRow(request: request)
+                }
+            } header: {
+                Text("Replies")
+            }
+        }
+    }
+
+    // MARK: - Commands
+
+    private var commandsSection: some View {
+        let commands = model.savedPublishes(for: profileID)
+        let isUpdating = draft.commandID.map { id in commands.contains { $0.id == id } } ?? false
+        let name = draft.commandName.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return Section {
+            HStack {
+                TextField("Name", text: binding.commandName, prompt: Text("Name this message"))
+                    .labelsHidden()
+                Button(isUpdating ? "Update" : "Save", action: saveCommand)
+                    .disabled(name.isEmpty || draft.saveValidationError != nil)
+                    .help(isUpdating ? "Update the loaded command" : "Save this message as a command")
+            }
+
+            ForEach(commands) { command in
+                CommandRow(
+                    command: command,
+                    isLoaded: command.id == draft.commandID,
+                    canSend: isConnected,
+                    sendHelp: sendHelp(for: command),
+                    load: { load(command) },
+                    send: { sendDirectly(command) },
+                    delete: { delete(command) }
+                )
+            }
+        } header: {
+            Text("Commands")
+        } footer: {
+            if commands.isEmpty {
+                Text("Saved commands can be sent again in one click, here or from a topic's menu in the tree.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: - Footer
+
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let error = draft.validationError, !draft.isPristine {
-                Label(error, systemImage: "exclamationmark.octagon")
+        // Computed once: building the outgoing message reads a chosen file.
+        let validationError = draft.validationError
+
+        return VStack(alignment: .leading, spacing: 6) {
+            if let validationError, !draft.isPristine {
+                Label(validationError, systemImage: "exclamationmark.octagon")
                     .foregroundStyle(.red)
             }
             ForEach(draft.warnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             }
-            switch sendResult {
-            case let .sent(topic, bytes):
-                Label("Sent \(bytes) bytes to \(topic)", systemImage: "checkmark.circle")
-                    .foregroundStyle(.green)
-            case let .failed(message):
-                Label(message, systemImage: "xmark.octagon").foregroundStyle(.red)
-            case nil:
-                EmptyView()
+            if let sendError {
+                Label(sendError, systemImage: "xmark.octagon").foregroundStyle(.red)
+            }
+            if let latest = model.latestSend(for: profileID) {
+                sentRow(latest)
+            }
+            if !isConnected {
+                Label("Not connected", systemImage: "bolt.horizontal.circle")
+                    .foregroundStyle(.secondary)
             }
 
-            HStack {
-                TextField("Name to save as", text: $saveName)
-                    .frame(maxWidth: 180)
-                Button(editingMessageID == nil ? "Save" : "Update") { saveMessage() }
-                    .disabled(saveName.isEmpty || draft.validationError != nil)
-
-                Spacer()
-
-                if !isConnected {
-                    Text("Not connected").font(.caption).foregroundStyle(.secondary)
-                }
-                Button {
-                    if draft.retain { confirmingRetained = true } else { send() }
-                } label: {
-                    Label("Publish", systemImage: "paperplane.fill")
-                }
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(!isConnected || draft.validationError != nil)
-                .help("Publish this message (⌘↩)")
+            Button {
+                if draft.retain { confirmingRetained = true } else { send() }
+            } label: {
+                Label("Publish to \(brokerName)", systemImage: "paperplane.fill")
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(!isConnected || validationError != nil)
+            .help("Publish this message to \(brokerName) (⌘↩)")
         }
         .font(.callout)
-        .padding(10)
+        .padding(12)
         .background(.bar)
-        .confirmationDialog(
-            "Publish as a retained message?",
-            isPresented: $confirmingRetained,
-            titleVisibility: .visible
-        ) {
+        .confirmationDialog(RetainedConfirmation.title, isPresented: $confirmingRetained, titleVisibility: .visible) {
             Button("Publish Retained", role: .destructive) { send() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(draft.input.estimatedByteCount == 0
-                 ? "An empty retained payload clears the retained value on \(draft.topic)."
-                 : "The broker will keep this on \(draft.topic) and send it to every future subscriber.")
+            Text(RetainedConfirmation.message(
+                topic: draft.resolvedTopic,
+                isEmpty: draft.resolvedInput.estimatedByteCount == 0
+            ))
         }
     }
 
-    // MARK: - Saved messages
-
-    private var savedList: some View {
-        let messages = model.savedPublishes(for: profileID)
-        return VStack(alignment: .leading, spacing: 0) {
-            Text("Saved messages")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-
-            if messages.isEmpty {
-                Text("Nothing saved yet")
-                    .font(.callout)
-                    .foregroundStyle(.tertiary)
-                    .padding(10)
-                Spacer()
-            } else {
-                List {
-                    ForEach(messages) { message in
-                        Button {
-                            load(message)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(message.name).lineLimit(1)
-                                Text(message.topic)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("Load") { load(message) }
-                            Button("Publish Now") {
-                                Task {
-                                    await model.publishSaved(message, on: profileID)
-                                    sendResult = .sent(topic: message.topic, bytes: message.payload.count)
-                                }
-                            }
-                            .disabled(!isConnected)
-                            Divider()
-                            Button("Delete", role: .destructive) {
-                                try? model.deleteMessage(message.id, on: profileID)
-                            }
-                        }
-                    }
-                }
-                .listStyle(.sidebar)
-            }
+    private func sentRow(_ sent: SentMessage) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            Text("Sent to \(sent.topic) at \(sent.sentAt.formatted(date: .omitted, time: .standard))")
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(sent.topic)
+            Spacer(minLength: 4)
+            Button("Show Replies") { showReplies(sent.repliesFilter) }
+                .controlSize(.small)
+                .help("Show \(sent.repliesFilter) in the message stream")
         }
-        // Without this the column's own width is its widest label, and the list floats
-        // in the middle of the pane it was given.
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background)
     }
 
     // MARK: - Actions
 
     private func send() {
+        let draft = draft
         Task {
-            if let error = await model.publish(draft, on: profileID) {
-                sendResult = .failed(error)
-            } else {
-                sendResult = .sent(topic: draft.topic, bytes: draft.input.estimatedByteCount ?? 0)
-            }
+            sendError = await model.publish(draft, on: profileID)
         }
     }
 
-    private func saveMessage() {
+    private func saveCommand() {
+        var draft = draft
+        draft.commandName = draft.commandName.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            var message = try draft.makeSavedPublish(name: saveName)
-            if let editingMessageID {
-                message.id = editingMessageID
-            }
-            try model.saveMessage(message, on: profileID)
-            editingMessageID = message.id
+            let command = try draft.makeSavedPublish(name: draft.commandName)
+            try model.saveMessage(command, on: profileID)
+            draft.commandID = command.id
+            model.setDraft(draft, for: profileID)
         } catch {
-            sendResult = .failed(error.localizedDescription)
+            sendError = error.localizedDescription
         }
     }
 
-    private func load(_ message: SavedPublish) {
-        draft = PublishDraft(message)
-        saveName = message.name
-        editingMessageID = message.id
-        sendResult = nil
+    private func load(_ command: SavedPublish) {
+        model.loadCommand(command, fillingFrom: selectedTopic, for: profileID)
+    }
+
+    /// Sends a command as it stands when nothing is missing, using the selected topic for
+    /// its placeholders. Otherwise loads it, so the missing values can be typed.
+    private func sendDirectly(_ command: SavedPublish) {
+        guard let values = directValues(for: command) else {
+            load(command)
+            return
+        }
+        publishActions?.sendCommand(CommandMatch(command: command, values: values), profileID)
+    }
+
+    private func directValues(for command: SavedPublish) -> [String: String]? {
+        if command.placeholderNames(includingResponseTopic: isV5).isEmpty { return [:] }
+        return selectedTopic.flatMap { command.values(fitting: $0, includingResponseTopic: isV5) }
+    }
+
+    private func sendHelp(for command: SavedPublish) -> String {
+        guard directValues(for: command) != nil else {
+            let names = command.placeholderNames(includingResponseTopic: isV5).map { "{\($0)}" }.joined(separator: ", ")
+            return "Load it to fill in \(names)"
+        }
+        if command.placeholderNames(includingResponseTopic: isV5).isEmpty || selectedTopic == nil {
+            return "Publish to \(brokerName)"
+        }
+        return "Publish to \(brokerName) for \(selectedTopic ?? "")"
+    }
+
+    private func delete(_ command: SavedPublish) {
+        do {
+            try model.deleteMessage(command.id, on: profileID)
+        } catch {
+            sendError = error.localizedDescription
+            return
+        }
+        // The draft stays, but saving it again should add a command, not revive this one.
+        if draft.commandID == command.id {
+            var draft = draft
+            draft.commandID = nil
+            model.setDraft(draft, for: profileID)
+        }
+    }
+
+    /// Fills placeholders the selected topic reveals, without overwriting values the user
+    /// typed. Selecting a node in the tree overwrites; this runs as a template is typed.
+    private func fillBlanks() {
+        guard let selectedTopic, Placeholders.contains(draft.topic),
+              let captured = Placeholders.match(template: draft.topic, topic: selectedTopic)
+        else { return }
+        var draft = draft
+        for (name, value) in captured where (draft.placeholderValues[name] ?? "").isEmpty {
+            draft.placeholderValues[name] = value
+        }
+        if draft != self.draft {
+            model.setDraft(draft, for: profileID)
+        }
     }
 
     private func chooseFile() {
@@ -314,14 +493,14 @@ struct PublishPanel: View {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url {
-            draft.input.text = url.path
+            binding.wrappedValue.input.text = url.path
         }
     }
 
-    private var placeholder: String {
+    private var payloadPrompt: String {
         switch draft.input.format {
         case .text: "plain text"
-        case .json: #"{"soc": 78.4}"#
+        case .json: #"{"state": "on"}"#
         case .hex: "00 ff 10 80"
         case .base64: "aGVsbG8="
         case .file: ""
@@ -330,9 +509,127 @@ struct PublishPanel: View {
 
     private func qosLabel(_ qos: QoS) -> String {
         switch qos {
-        case .atMostOnce: "at most once"
-        case .atLeastOnce: "at least once"
-        case .exactlyOnce: "exactly once"
+        case .atMostOnce: "At most once"
+        case .atLeastOnce: "At least once"
+        case .exactlyOnce: "Exactly once"
         }
+    }
+}
+
+/// A command in the list: click to load it, or send it straight from the hover button.
+private struct CommandRow: View {
+    let command: SavedPublish
+    let isLoaded: Bool
+    let canSend: Bool
+    let sendHelp: String
+    let load: () -> Void
+    let send: () -> Void
+    let delete: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: load) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(command.name)
+                        .fontWeight(isLoaded ? .semibold : .regular)
+                        .lineLimit(1)
+                    Text(command.topic)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(isLoaded ? "Loaded in the composer" : "Load into the composer")
+
+            if isHovering {
+                Button(action: send) {
+                    Image(systemName: "paperplane")
+                }
+                .buttonStyle(.borderless)
+                .disabled(!canSend)
+                .help(canSend ? sendHelp : "Not connected")
+            }
+        }
+        .onHover { isHovering = $0 }
+        .contextMenu {
+            Button("Load", action: load)
+            Button("Send", action: send).disabled(!canSend)
+            Divider()
+            Button("Delete", role: .destructive, action: delete)
+        }
+    }
+}
+
+/// A request sent with a response topic, and the replies paired with it.
+private struct RequestRow: View {
+    let request: SentMessage
+    /// Enough to see the pattern; the stream holds the rest.
+    private static let repliesShown = 3
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(request.topic)
+                    .font(.system(.caption, design: .monospaced))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+                Text(request.sentAt.formatted(date: .omitted, time: .standard))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+
+            if request.replies.isEmpty {
+                Label("Waiting for a reply on \(request.responseTopic ?? "")", systemImage: "hourglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } else {
+                ForEach(request.replies.suffix(Self.repliesShown).reversed()) { reply in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Reply after \(Self.latency(reply.latency)) on \(reply.topic)")
+                            .font(.caption)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(Self.preview(reply))
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+                if request.replyCount > Self.repliesShown {
+                    Text("\(request.replyCount) replies, newest shown")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    static func latency(_ seconds: TimeInterval) -> String {
+        seconds < 1
+            ? "\(Int((seconds * 1_000).rounded())) ms"
+            : String(format: "%.1f s", seconds)
+    }
+
+    static func preview(_ reply: Reply) -> String {
+        if reply.byteCount == 0 { return "(empty)" }
+        // The kept prefix can end inside a multi-byte character; trimming up to three
+        // bytes finds the last whole one.
+        for trim in 0...min(3, reply.payload.count) {
+            if let text = String(data: reply.payload.dropLast(trim), encoding: .utf8) {
+                return text.replacingOccurrences(of: "\n", with: " ")
+            }
+            if reply.byteCount == reply.payload.count { break }
+        }
+        return PayloadFormatter.format(reply.payload).text
     }
 }

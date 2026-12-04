@@ -14,6 +14,7 @@ struct StreamView: View {
     /// Any message in full, for the row menu: right-clicking need not select first.
     let detail: (UInt64) -> MessageDetail?
     @Environment(\.subscriptionEditor) private var subscriptionEditor
+    @Environment(\.publishActions) private var publishActions
 
     private static let timeFormat = Date.FormatStyle(date: .omitted, time: .standard)
         .secondFraction(.fractional(3))
@@ -71,7 +72,18 @@ struct StreamView: View {
                 Button("Copy Payload") { Pasteboard.copy(message.copyablePayload) }
                 Button("Copy Topic") { Pasteboard.copy(message.topic) }
                 Button("Copy as JSON") { Pasteboard.copy(MessageJSON.encode(message)) }
+                Divider()
+                Button("Resend") { publishActions?.resend(message, profileID) }
+                    .disabled(!model.state(for: profileID).isConnected)
+                Button("Edit and Resend…") {
+                    model.loadResend(message, for: profileID)
+                    publishActions?.open()
+                }
             }
+        }
+        .onKeyPress(.space) {
+            model.togglePause(profileID)
+            return .handled
         }
         .onCopyCommand {
             guard let selected else { return [] }
