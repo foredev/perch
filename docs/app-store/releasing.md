@@ -85,13 +85,18 @@ a build locally.
 
 ## What the store build adds
 
-The store build is `make app` with three changes:
+The store build is `make app` with three changes (`make app` already compiles the icon
+into `Assets.car`, which the store requires, so building for the store needs Xcode, not
+just the command line tools):
 
 - It is signed with the Apple Distribution certificate instead of ad hoc.
 - It carries the provisioning profile as `Contents/embedded.provisionprofile`.
 - Its entitlements gain `com.apple.application-identifier` and
   `com.apple.developer.team-identifier`. The script reads the team ID from the profile
   and adds these at build time, because a local build carrying them would not launch.
+
+The script also strips extended attributes from the bundle before signing. A downloaded
+profile carries `com.apple.quarantine`, which App Store Connect rejects (ITMS-91109).
 
 Saved passwords are kept when someone moves from a local build to the store build, but
 macOS may ask once to allow Perch access to them, because the signer changed.
