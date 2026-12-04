@@ -53,6 +53,7 @@ make bench         # throughput guards, release build, prints the figures
 make run           # run from the terminal, unbundled
 make app           # build dist/Perch.app (ad-hoc signed)
 make icon          # regenerate the app icon
+make acknowledgements  # regenerate the bundled licenses after changing dependencies
 make bundle-test   # build the bundle and verify a test copy of it launches
 make check         # both test suites
 open dist/Perch.app

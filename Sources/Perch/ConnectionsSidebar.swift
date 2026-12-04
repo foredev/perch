@@ -106,6 +106,8 @@ struct ConnectionsSidebar: View {
                 .help("New folder — an optional group for connections")
 
                 Spacer()
+
+                GitHubButton()
             }
             .padding(8)
             .background(.bar)

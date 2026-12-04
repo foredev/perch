@@ -96,6 +96,20 @@ struct PerchApp: App {
                 }
                 .keyboardShortcut("2", modifiers: .command)
             }
+            HelpCommands()
         }
+
+        Window("About Perch", id: PerchWindow.about) {
+            AboutView()
+        }
+        .windowResizability(.contentSize)
+        .windowStyle(.hiddenTitleBar)
+        .restorationBehavior(.disabled)
+
+        Window("Acknowledgements", id: PerchWindow.acknowledgements) {
+            AcknowledgementsView()
+        }
+        .defaultSize(width: 640, height: 560)
+        .restorationBehavior(.disabled)
     }
 }

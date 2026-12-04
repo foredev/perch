@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help test run app release release-upload bundle-test check clean
+.PHONY: help test run app acknowledgements release release-upload bundle-test check clean
 
 help: ## Show available targets
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*##' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -21,6 +21,9 @@ release: ## Build, sign and validate dist/Perch.pkg for the App Store (docs/app-
 
 release-upload: ## As release, then upload the package to App Store Connect
 	./scripts/release.sh --upload
+
+acknowledgements: ## Regenerate Resources/Acknowledgements.txt after changing dependencies
+	./scripts/acknowledgements.sh
 
 bench: ## Run the throughput guards in release and print the figures
 	swift test -c release --filter ThroughputTests 2>&1 | grep -E 'ingest:|bounded:|explosion:|concurrent:|with drain:'
