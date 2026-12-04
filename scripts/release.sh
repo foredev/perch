@@ -330,6 +330,12 @@ fi
 printf '\nPreparing %s %s (%s) for the App Store, team %s...\n' "$APP" "$VERSION" "$BUILD_NUMBER" "$TEAM_ID"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+[ -s "$APP/Contents/Resources/Assets.car" ] \
+    || fail "the bundle has no Assets.car; the App Store requires one (install Xcode for actool)"
+
+# A downloaded profile carries com.apple.quarantine, and cp keeps it. App Store Connect
+# refuses any file in the package with that attribute (ITMS-91109), so strip them all.
+xattr -cr "$APP"
 
 # The store build carries the team's identity on top of the sandbox entitlements. These
 # two keys are generated rather than committed: they need the team ID, and an ad-hoc
@@ -347,6 +353,9 @@ codesign --force --sign "$APP_IDENTITY" \
     --timestamp=none \
     "$APP"
 codesign --verify --deep --strict "$APP"
+if xattr -lr "$APP" | grep -q com.apple.quarantine; then
+    fail "a file in $APP still carries com.apple.quarantine"
+fi
 
 codesign -d --entitlements - --xml "$APP" > "$WORK/signed.plist" 2>/dev/null
 SIGNED_APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.application-identifier' "$WORK/signed.plist" 2>/dev/null || true)"

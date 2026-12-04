@@ -22,6 +22,43 @@ cp Resources/Info.plist "$CONTENTS/Info.plist"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 [ -f Resources/Perch.icns ] && cp Resources/Perch.icns "$CONTENTS/Resources/Perch.icns"
 
+# The App Store also wants the icon in a compiled asset catalog (Assets.car), named by
+# CFBundleIconName. Build one from Perch.icns so the two never drift. actool comes with
+# Xcode; without it a local build still works, but make release refuses the bundle.
+if [ -f Resources/Perch.icns ] && xcrun --find actool >/dev/null 2>&1; then
+    CATALOG_WORK="$(mktemp -d)"
+    trap 'rm -rf "$CATALOG_WORK"' EXIT
+    APPICONSET="$CATALOG_WORK/Assets.xcassets/Perch.appiconset"
+    mkdir -p "$APPICONSET" "$CATALOG_WORK/out"
+    iconutil -c iconset -o "$CATALOG_WORK/Perch.iconset" Resources/Perch.icns
+    cp "$CATALOG_WORK"/Perch.iconset/*.png "$APPICONSET/"
+    {
+        printf '{"images":['
+        sep=''
+        for size in 16 32 128 256 512; do
+            for scale in 1 2; do
+                name="icon_${size}x${size}"
+                [ "$scale" = 2 ] && name="${name}@2x"
+                printf '%s{"idiom":"mac","size":"%sx%s","scale":"%sx","filename":"%s.png"}' \
+                    "$sep" "$size" "$size" "$scale" "$name"
+                sep=','
+            done
+        done
+        printf '],"info":{"version":1,"author":"xcode"}}\n'
+    } > "$APPICONSET/Contents.json"
+    printf '{"info":{"version":1,"author":"xcode"}}\n' > "$CATALOG_WORK/Assets.xcassets/Contents.json"
+    xcrun actool "$CATALOG_WORK/Assets.xcassets" \
+        --compile "$CATALOG_WORK/out" \
+        --platform macosx \
+        --minimum-deployment-target 15.0 \
+        --app-icon Perch \
+        --output-partial-info-plist "$CATALOG_WORK/partial.plist" \
+        --errors --warnings >/dev/null
+    cp "$CATALOG_WORK/out/Assets.car" "$CONTENTS/Resources/Assets.car"
+else
+    printf 'warning: actool (Xcode) not found; the bundle has no Assets.car and cannot go to the App Store\n' >&2
+fi
+
 # The licenses of everything Perch includes, shown in the About window.
 cp Resources/Acknowledgements.txt "$CONTENTS/Resources/Acknowledgements.txt"
 
