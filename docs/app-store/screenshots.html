@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Perch App Store screenshots</title>
+<!--
+  Mac App Store screenshots for Perch. Every slide is a 1440x900 canvas; render at
+  device scale 2 for 2880x1800. Select a slide with the hash: screenshots.html#3.
+  All data is fictional. Render with scripts in docs/app-store/render.sh.
+-->
+<style>
+  :root {
+    --win-bg: #26262a;
+    --pane: #2b2b2f;
+    --row-alt: #303034;
+    --sidebar: #36363b;
+    --titlebar: #323236;
+    --line: #3d3d42;
+    --text: #e8e8ea;
+    --text2: #a0a0a6;
+    --text3: #6c6c72;
+    --accent: #2f8cff;
+    --orange: #ff9f0a;
+    --green: #32d74b;
+    --field: #3a3a3f;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1440px; height: 900px; overflow: hidden; background: #0b2430; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; color: var(--text); }
+
+  /* ---------- slide chrome ---------- */
+  .slide { position: absolute; inset: 0; overflow: hidden;
+    background:
+      radial-gradient(900px 600px at 85% 110%, rgba(255,110,40,.28), transparent 60%),
+      radial-gradient(1000px 700px at 10% -10%, rgba(64,170,190,.35), transparent 60%),
+      linear-gradient(160deg, #134a5c 0%, #0c2f3d 45%, #08202b 100%); }
+  .slide::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image: radial-gradient(rgba(255,255,255,.05) 1px, transparent 1px);
+    background-size: 22px 22px; mask-image: linear-gradient(to bottom, black, transparent 70%); }
+  .head { position: absolute; left: 0; right: 0; top: 64px; text-align: center; z-index: 2; }
+  .head h1 { font-size: 60px; font-weight: 700; letter-spacing: -1.6px; line-height: 1.05; color: #fff; }
+  .head h1 em { font-style: normal; background: linear-gradient(90deg, #ffb340, #ff6a3d); -webkit-background-clip: text; color: transparent; }
+  .head p { margin-top: 14px; font-size: 23px; color: rgba(225,240,245,.78); font-weight: 400; letter-spacing: -.2px; }
+  .stage { position: absolute; left: 50%; transform-origin: top center; z-index: 1; }
+  .left-copy { position: absolute; left: 90px; top: 0; bottom: 0; width: 470px; display: flex; flex-direction: column; justify-content: center; z-index: 2; }
+  .left-copy h1 { font-size: 58px; font-weight: 700; letter-spacing: -1.5px; line-height: 1.06; color: #fff; }
+  .left-copy h1 em { font-style: normal; background: linear-gradient(90deg, #ffb340, #ff6a3d); -webkit-background-clip: text; color: transparent; }
+  .left-copy p { margin-top: 20px; font-size: 22px; line-height: 1.45; color: rgba(225,240,245,.8); }
+  .left-copy ul { margin-top: 26px; list-style: none; }
+  .left-copy li { font-size: 19px; color: rgba(235,245,248,.92); padding: 7px 0 7px 32px; position: relative; }
+  .left-copy li::before { content: ""; position: absolute; left: 2px; top: 13px; width: 16px; height: 16px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #ffc067, #ff6a3d); box-shadow: 0 0 12px rgba(255,120,50,.5); }
+
+  /* ---------- window ---------- */
+  .win { width: 1240px; height: 780px; border-radius: 12px; overflow: hidden; background: var(--win-bg);
+    box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 0 0 .5px #000, 0 40px 90px rgba(0,0,0,.55), 0 10px 30px rgba(0,0,0,.35);
+    display: flex; font-size: 13px; position: relative; }
+  .sb { width: 215px; background: var(--sidebar); display: flex; flex-direction: column; border-right: 1px solid #1d1d20; }
+  .sb .tl { height: 44px; display: flex; align-items: center; padding-left: 14px; gap: 8px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .sb .sec { font-size: 11px; font-weight: 600; color: var(--text3); padding: 14px 14px 5px; }
+  .sb .item { display: flex; align-items: center; gap: 6px; padding: 4px 10px; margin: 0 8px; border-radius: 6px; }
+  .sb .item.sel { background: rgba(255,255,255,.1); }
+  .sb .sub { font-size: 10px; color: var(--text2); }
+  .sb .grow { flex: 1; }
+  .sb .foot { border-top: 1px solid #2a2a2e; padding: 10px 12px; display: flex; gap: 8px; align-items: center; color: var(--text); }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .titlebar { height: 44px; background: var(--titlebar); display: flex; align-items: center; padding: 0 14px; gap: 10px; border-bottom: 1px solid #1b1b1e; }
+  .titlebar .t { font-weight: 700; font-size: 15px; }
+  .titlebar .icons { margin-left: auto; display: flex; gap: 16px; color: var(--text2); }
+  .body { flex: 1; display: flex; min-height: 0; }
+  .tree { width: 210px; background: var(--pane); border-right: 1px solid #1d1d20; display: flex; flex-direction: column; }
+  .search { display: flex; align-items: center; gap: 6px; color: var(--text3); padding: 9px 10px; font-size: 12.5px; }
+  .search .n { margin-left: auto; color: var(--text2); font-size: 11px; }
+  .trow { display: flex; align-items: center; gap: 5px; height: 25px; padding-right: 10px; margin: 0 6px; border-radius: 5px; border-bottom: 1px solid rgba(255,255,255,.03); }
+  .trow.sel { background: rgba(255,255,255,.12); }
+  .trow .chev { width: 12px; color: var(--text2); font-size: 9px; text-align: center; flex: none; }
+  .trow .name { white-space: nowrap; }
+  .trow .pv { font-family: var(--mono); font-size: 10.5px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+  .trow .sp { flex: 1; }
+  .trow .rate { font-size: 10px; color: var(--text3); font-variant-numeric: tabular-nums; }
+  .trow .cnt { font-size: 11px; color: var(--text2); font-variant-numeric: tabular-nums; min-width: 18px; text-align: right; }
+  .pin { color: var(--orange); font-size: 9px; }
+  .col { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--pane); }
+  .tbar { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  .fld { background: var(--field); border-radius: 6px; height: 24px; display: flex; align-items: center; padding: 0 8px; gap: 6px; color: var(--text3); font-size: 12.5px; }
+  .fld.mono { font-family: var(--mono); font-size: 12px; }
+  .btn { background: #4a4a50; border-radius: 6px; height: 24px; min-width: 28px; display: flex; align-items: center; justify-content: center; color: var(--text); padding: 0 8px; gap: 6px; font-size: 12.5px; }
+  .stat { font-size: 11.5px; color: var(--text2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+  th { text-align: left; font-weight: 500; font-size: 12.5px; padding: 6px 10px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); color: var(--text); }
+  th:last-child { border-right: none; }
+  td { padding: 0 10px; height: 23px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
+  tbody tr:nth-child(even) td { background: var(--row-alt); }
+  tbody tr.sel td { background: #2357b8 !important; color: #fff; }
+  td.time { color: var(--text2); font-variant-numeric: tabular-nums; }
+  td.pl { font-family: var(--mono); font-size: 12px; }
+  .detail { border-top: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .dhead { display: flex; align-items: flex-start; padding: 10px 12px; gap: 8px; border-bottom: 1px solid var(--line); }
+  .dhead .tp { font-family: var(--mono); font-size: 12.5px; }
+  .dhead .meta { font-size: 11px; color: var(--text2); margin-top: 5px; display: flex; gap: 8px; }
+  .seg { display: flex; background: #3a3a3f; border-radius: 6px; padding: 2px; font-size: 12.5px; }
+  .seg span { padding: 2px 11px; border-radius: 5px; }
+  .seg span.on { background: #5d5d64; }
+  pre { font-family: var(--mono); font-size: 12.5px; line-height: 1.55; padding: 10px 14px; color: var(--text); white-space: pre-wrap; flex: 1; overflow: hidden; }
+  .tabs { padding: 8px 12px; border-top: 1px solid var(--line); }
+  .tabs .seg { display: inline-flex; }
+  .tabs .seg span { padding: 3px 14px; }
+  .pub { width: 300px; background: #2d2d31; border-left: 1px solid #1d1d20; display: flex; flex-direction: column; }
+  .card { background: #333338; border: 1px solid #3f3f45; border-radius: 9px; margin: 0 12px 10px; }
+  .card .r { display: flex; align-items: center; padding: 9px 12px; border-bottom: 1px solid #3f3f45; gap: 8px; }
+  .card .r:last-child { border-bottom: none; }
+  .lbl { font-weight: 600; font-size: 13px; padding: 12px 14px 8px; }
+  .toggle { width: 32px; height: 18px; border-radius: 9px; background: #57575d; position: relative; margin-left: auto; }
+  .toggle::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #ddd; }
+  .toggle.on { background: var(--accent); }
+  .toggle.on::after { left: 16px; background: #fff; }
+  .chart-wrap { padding: 6px 12px 2px; }
+  .legend { font-size: 10.5px; color: var(--text2); padding: 2px 12px 8px; }
+  svg { display: block; }
+
+  /* feature grid slide */
+  .grid { position: absolute; left: 120px; right: 120px; top: 350px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; z-index: 2; }
+  .feat { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 26px 26px 24px; backdrop-filter: blur(8px); }
+  .feat .ic { width: 44px; height: 44px; border-radius: 11px; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #ffb340, #ff6a3d); margin-bottom: 16px; box-shadow: 0 6px 18px rgba(255,110,50,.35); }
+  .feat h3 { font-size: 21px; font-weight: 650; letter-spacing: -.3px; }
+  .feat p { margin-top: 7px; font-size: 15.5px; line-height: 1.45; color: rgba(225,240,245,.75); }
+  .appicon { width: 150px; height: 150px; filter: drop-shadow(0 18px 30px rgba(0,0,0,.45)); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// ---------- icons (SF Symbol look-alikes) ----------
+const I = {
+  folder: '<svg width="15" height="12" viewBox="0 0 15 12"><path d="M1 2.2C1 1.5 1.5 1 2.2 1h3.3l1.4 1.5h5.9c.7 0 1.2.5 1.2 1.2v6.1c0 .7-.5 1.2-1.2 1.2H2.2C1.5 11 1 10.5 1 9.8z" fill="none" stroke="#2f8cff" stroke-width="1.2"/></svg>',
+  search: '<svg width="12" height="12" viewBox="0 0 12 12"><circle cx="5" cy="5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 8l3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  pause: '<svg width="10" height="11" viewBox="0 0 10 11"><rect x="1" y="0" width="3" height="11" rx="1" fill="#fff"/><rect x="6" y="0" width="3" height="11" rx="1" fill="#fff"/></svg>',
+  trash: '<svg width="13" height="14" viewBox="0 0 13 14"><path d="M1 3h11M4.5 3V1.5h4V3M2.5 3l.8 9.5h6.4l.8-9.5" fill="none" stroke="#ddd" stroke-width="1.2" stroke-linejoin="round"/></svg>',
+  list: '<svg width="20" height="14" viewBox="0 0 20 14"><path d="M1 2h2M6 2h13M1 7h2M6 7h13M1 12h2M6 12h13" stroke="#9a9aa0" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  sidebar: '<svg width="20" height="16" viewBox="0 0 20 16"><rect x="1" y="1" width="18" height="14" rx="3" fill="none" stroke="#9a9aa0" stroke-width="1.3"/><path d="M7 1v14M3 5h2M3 8h2" stroke="#9a9aa0" stroke-width="1.3"/></svg>',
+  addsub: '<svg width="18" height="17" viewBox="0 0 18 17"><path d="M3 1h12a2 2 0 012 2v8a2 2 0 01-2 2H8l-4 3v-3H3a2 2 0 01-2-2V3a2 2 0 012-2z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M9 4v6M6 7h6" stroke="currentColor" stroke-width="1.3"/></svg>',
+  play: '<svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 5.5v7l5.5-3.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  send: '<svg width="18" height="18" viewBox="0 0 18 18"><path d="M17 1L1 7.5l6.5 2.5L10 17z M7.5 10L17 1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  filt: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="#ccc" stroke-width="1.2"/><path d="M4.5 6h7M5.5 8.5h5M7 11h2" stroke="#ccc" stroke-width="1.2" stroke-linecap="round"/></svg>',
+  copy: '<svg width="12" height="13" viewBox="0 0 12 13"><rect x="3.5" y="3.5" width="7.5" height="9" rx="1.5" fill="none" stroke="#ddd" stroke-width="1.1"/><path d="M2 9.5h-.2A.8.8 0 011 8.7V1.8C1 1.4 1.4 1 1.8 1h5.4c.4 0 .8.4.8.8V2" fill="none" stroke="#ddd" stroke-width="1.1"/></svg>',
+  pin: '<svg width="8" height="11" viewBox="0 0 8 11"><path d="M1.5 0h5l-.7 4L8 6.2H4.6L4 11l-.6-4.8H0L2.2 4z" fill="#ff9f0a"/></svg>',
+};
+const pin = I.pin;
+
+// ---------- fictional data ----------
+const tree = [
+  // [depth, name, expanded?(null = leaf), preview, rate, count, retained, selected]
+  [0, 'home', true, '', '41.2/s', 18342],
+  [1, 'livingroom', true, '', '8.4/s', 3911],
+  [2, 'temperature', null, '21.6', '1.0/s', 812],
+  [2, 'humidity', null, '43', '1.0/s', 806],
+  [2, 'lights', null, '{"on":true,"brightness":80}', '', 64, true],
+  [2, 'tv', null, '{"power":"standby"}', '', 12, true],
+  [1, 'kitchen', false, '', '6.1/s', 2860],
+  [1, 'garage', true, '', '0.2/s', 98],
+  [2, 'door', null, 'closed', '', 31, true],
+  [1, 'energy', true, '', '12.0/s', 5741],
+  [2, 'meter', null, '{"power_w":1843,"kwh":5123.7}', '10.0/s', 4790, false, true],
+  [2, 'solar', null, '{"pv_w":2610}', '2.0/s', 951],
+  [0, 'greenhouse', true, '', '9.8/s', 4417],
+  [1, 'zone-1', false, '', '3.3/s', 1503],
+  [1, 'zone-2', false, '', '3.3/s', 1488],
+  [1, 'irrigation', false, '', '3.2/s', 1426],
+  [0, 'devices', true, '', '24.6/s', 9520],
+  [1, 'sensor-0a3f', false, '', '4.1/s', 1611],
+  [1, 'sensor-1c77', false, '', '4.1/s', 1597],
+  [1, 'sensor-2be0', false, '', '4.1/s', 1602],
+  [1, 'sensor-48d1', false, '', '4.1/s', 1588],
+  [1, 'thermostat-hall', false, '', '0.6/s', 233],
+  [0, 'zigbee2mqtt', false, '', '12.8/s', 5130],
+  [0, '$SYS', false, '', '0.4/s', 172],
+];
+
+const stream = [
+  ['14:32:07,412', 'home/energy/meter', 0, '', '78 bytes', '{ "power_w": 1843, "kwh": 5123.7, "phase": "L1" }', true],
+  ['14:32:07,398', 'greenhouse/zone-1/telemetry', 1, '', '96 bytes', '{ "temp": 24.1, "humidity": 68, "soil": 0.41 }'],
+  ['14:32:07,377', 'devices/sensor-0a3f/battery', 0, '', '4 bytes', '87.5'],
+  ['14:32:07,351', 'home/livingroom/temperature', 0, '', '4 bytes', '21.6'],
+  ['14:32:07,330', 'zigbee2mqtt/hall_motion', 0, '', '64 bytes', '{ "occupancy": false, "illuminance": 112 }'],
+  ['14:32:07,301', 'devices/sensor-1c77/status', 1, 'R', '6 bytes', 'online'],
+  ['14:32:07,288', 'home/energy/solar', 0, '', '15 bytes', '{"pv_w":2610}'],
+  ['14:32:07,262', 'greenhouse/irrigation/valve-3', 1, '', '29 bytes', '{ "open": true, "flow": 2.4 }'],
+  ['14:32:07,240', 'home/kitchen/fridge/temp', 0, '', '3 bytes', '3.8'],
+  ['14:32:07,219', 'devices/thermostat-hall/state', 1, 'R', '58 bytes', '{ "mode": "heat", "target": 21, "current": 20.6 }'],
+  ['14:32:07,201', 'home/livingroom/humidity', 0, '', '2 bytes', '43'],
+  ['14:32:07,184', 'devices/sensor-2be0/rssi', 0, '', '3 bytes', '-61'],
+  ['14:32:07,160', 'greenhouse/zone-2/telemetry', 1, '', '96 bytes', '{ "temp": 23.4, "humidity": 71, "soil": 0.38 }'],
+  ['14:32:07,142', 'zigbee2mqtt/bridge/state', 1, 'R', '20 bytes', '{"state":"online"}'],
+  ['14:32:07,119', 'home/energy/meter', 0, '', '78 bytes', '{ "power_w": 1838, "kwh": 5123.7, "phase": "L1" }'],
+  ['14:32:07,097', 'devices/sensor-48d1/battery', 0, '', '4 bytes', '64.0'],
+  ['14:32:07,071', 'home/garage/door', 1, 'R', '6 bytes', 'closed'],
+  ['14:32:07,050', 'greenhouse/zone-1/telemetry', 1, '', '96 bytes', '{ "temp": 24.1, "humidity": 68, "soil": 0.41 }'],
+  ['14:32:07,031', 'devices/sensor-0a3f/rssi', 0, '', '3 bytes', '-58'],
+  ['14:32:07,012', 'home/livingroom/temperature', 0, '', '4 bytes', '21.6'],
+  ['14:32:06,994', 'zigbee2mqtt/desk_plug', 0, '', '54 bytes', '{ "state": "ON", "power": 61.2 }'],
+  ['14:32:06,970', 'home/energy/solar', 0, '', '15 bytes', '{"pv_w":2604}'],
+];
+
+const found = [];
+[1843,1838,1851,1866,1902,1897,1874,1860,1855].forEach((w, i) => found.push([`14:32:0${7 - Math.floor(i / 2)},${String(412 - i * 37).padStart(3, '0')}`, 'home/energy/meter', 0, '', '78 bytes', `{ "power_w": ${w}, "kwh": 5123.${i < 4 ? 7 : 6}, "phase": "L1" }`, i === 0]));
+const json = `{
+  "power_w": 1843,
+  "kwh": 5123.7,
+  "phase": "L1",
+  "voltage": 231.4,
+  "current_a": 7.97,
+  "frequency_hz": 50.01,
+  "tariff": "peak",
+  "meter": {
+    "id": "EM-2041",
+    "firmware": "3.2.1",
+    "uptime_s": 1209433
+  }
+}`;
+
+// ---------- window parts ----------
+function sidebar() {
+  return `<div class="sb">
+    <div class="tl"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span style="margin-left:14px">${I.sidebar}</span></div>
+    <div class="sec">Connections</div>
+    <div class="item"><span style="color:var(--text2);font-size:9px;width:10px">⌄</span>${I.folder}<span>Home Lab</span></div>
+    <div class="item sel" style="align-items:flex-start;padding-left:22px"><span class="dot" style="width:8px;height:8px;background:var(--green);margin-top:5px;box-shadow:0 0 6px rgba(50,215,75,.7)"></span><div><div>Mosquitto</div><div class="sub">mqtt://broker.local:1883</div></div></div>
+    <div class="item" style="align-items:flex-start;padding-left:22px"><span class="dot" style="width:8px;height:8px;background:#8e8e93;margin-top:5px"></span><div><div>Raspberry Pi</div><div class="sub">mqtt://pi.local:1883</div></div></div>
+    <div class="item"><span style="color:var(--text2);font-size:9px;width:10px">⌄</span>${I.folder}<span>Cloud</span></div>
+    <div class="item" style="align-items:flex-start;padding-left:22px"><span class="dot" style="width:8px;height:8px;background:#8e8e93;margin-top:5px"></span><div><div>Sensor Fleet</div><div class="sub">mqtts://mqtt.example.com:8883</div></div></div>
+    <div class="sec" style="margin-top:12px">Subscriptions</div>
+    <div class="item"><span class="dot" style="width:7px;height:7px;background:var(--accent)"></span><span>home/#</span><span class="grow"></span><span class="sub">18342</span></div>
+    <div class="item"><span class="dot" style="width:7px;height:7px;background:var(--accent)"></span><span>greenhouse/+/telemetry</span><span class="grow"></span><span class="sub">2991</span></div>
+    <div class="item"><span class="dot" style="width:7px;height:7px;background:var(--accent)"></span><span>devices/#</span><span class="grow"></span><span class="sub">9520</span></div>
+    <div class="item"><span class="dot" style="width:7px;height:7px;background:#8e8e93"></span><span style="color:var(--text2)">$SYS/#</span><span class="grow"></span><span class="sub">paused</span></div>
+    <div class="item" style="margin-top:4px"><span style="color:var(--accent);font-size:17px;line-height:1">+</span><span>Add Subscription…</span></div>
+    <div class="grow"></div>
+    <div class="foot"><span style="font-size:16px;line-height:1">+</span>Add Broker</div>
+  </div>`;
+}
+function titlebar() {
+  return `<div class="titlebar">${I.list}<span class="t">Perch</span><div class="icons">${I.addsub}${I.play}${I.send}</div></div>`;
+}
+function treePane(w = 210) {
+  const rows = tree.map(([d, name, exp, pv, rate, cnt, ret, sel]) => `
+    <div class="trow ${sel ? 'sel' : ''}" style="padding-left:${6 + d * 14}px">
+      <span class="chev">${exp === null ? '' : exp ? '⌄' : '›'}</span>
+      <span class="name">${name}</span>${ret ? pin : ''}
+      ${pv ? `<span class="pv">${pv}</span>` : ''}
+      <span class="sp"></span>${rate ? `<span class="rate">${rate}</span>` : ''}<span class="cnt">${cnt}</span>
+    </div>`).join('');
+  return `<div class="tree" style="width:${w}px"><div class="search">${I.search}Filter topics<span class="n">212</span></div>${rows}</div>`;
+}
+function streamToolbar(q) {
+  return `<div class="tbar">
+    <div class="btn" style="background:#5a5a62;width:28px">${I.pause}</div>
+    <div class="fld mono" style="width:${q ? 150 : 200}px;${q ? 'color:var(--text)' : ''}">${q ? 'home/energy/+' : '# Topic filter'}</div>
+    <div class="fld" style="flex:1;min-width:0;white-space:nowrap;${q ? 'color:var(--text);font-family:var(--mono);font-size:12px;box-shadow:0 0 0 2px rgba(47,140,255,.6)' : ''}">${I.search}${q ? q : 'Search payloads'}<span style="margin-left:auto;background:${q ? 'var(--accent)' : '#55555c'};color:#eee;border-radius:4px;padding:0 5px;font-family:var(--mono);font-size:11px">.*</span></div>
+    ${I.filt}
+    <span class="stat">${q ? '214 of 37,409' : '37,409 msgs · 88.6/s'}</span>
+    <div class="btn" style="width:30px">${I.trash}</div>
+  </div>`;
+}
+function streamTable(n, cols, data = stream) {
+  const rows = data.slice(0, n).map(r => `<tr class="${r[6] ? 'sel' : ''}">
+      <td class="time">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3] ? pin : ''}</td><td>${r[4]}</td><td class="pl">${r[5].replace(/</g, '&lt;')}</td></tr>`).join('');
+  return `<table><colgroup><col style="width:108px"><col style="width:${cols.topic}px"><col style="width:44px"><col style="width:28px"><col style="width:76px"><col></colgroup>
+    <thead><tr><th>Time</th><th>Topic</th><th>QoS</th><th>R</th><th>Size</th><th>Payload</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function detail(mode, tab) {
+  return `<div class="detail">
+    <div class="dhead"><div><div class="tp">home/energy/meter</div><div class="meta"><span>QoS 0</span><span>196 bytes</span><span>14:32:07.412</span></div></div>
+      <div style="margin-left:auto;display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+        <div style="display:flex;gap:6px"><div class="btn"># Copy Topic</div><div class="btn">${I.copy} Copy Payload</div></div>
+        <div class="seg"><span class="${mode === 'auto' ? 'on' : ''}">Auto</span><span>Text</span><span class="${mode === 'hex' ? 'on' : ''}">Hex</span></div>
+      </div></div>
+    <pre>${json}</pre>
+    ${tabs(tab)}
+  </div>`;
+}
+function tabs(tab) {
+  return `<div class="tabs"><div class="seg">${['Messages', 'History', 'Events'].map(t => `<span class="${t === tab ? 'on' : ''}">${t}</span>`).join('')}</div></div>`;
+}
+function historyPane() {
+  // A smooth day of household power draw.
+  const N = 120, W = 620, H = 250;
+  const pts = [];
+  let seed = 7;
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  for (let i = 0; i < N; i++) {
+    const t = i / N;
+    const v = 900 + 650 * Math.sin(t * Math.PI * 2.2 - .6) ** 2 + 420 * Math.exp(-((t - .72) ** 2) / .004) + 260 * Math.exp(-((t - .3) ** 2) / .002) + (rnd() - .5) * 140;
+    pts.push(v);
+  }
+  for (let i = N - 18; i < N; i++) { const k = (i - (N - 18)) / 17; pts[i] = pts[i] * (1 - k * k) + (1843 + (rnd() - .5) * 60) * k * k; }
+  pts[N - 1] = 1843;
+  const min = 700, max = 2600;
+  const x = i => 46 + (i / (N - 1)) * (W - 56), y = v => 10 + (1 - (v - min) / (max - min)) * (H - 36);
+  let d = `M${x(0)},${y(pts[0])}`;
+  for (let i = 1; i < N; i++) {
+    const cx = (x(i - 1) + x(i)) / 2;
+    d += ` C${cx},${y(pts[i - 1])} ${cx},${y(pts[i])} ${x(i)},${y(pts[i])}`;
+  }
+  const area = d + ` L${x(N - 1)},${H - 26} L${x(0)},${H - 26} Z`;
+  const grid = [1000, 1500, 2000, 2500].map(v => `<line x1="46" x2="${W - 10}" y1="${y(v)}" y2="${y(v)}" stroke="#3d3d42" stroke-dasharray="2 3"/><text x="38" y="${y(v) + 4}" fill="#8e8e93" font-size="10.5" text-anchor="end">${v}</text>`).join('');
+  const xt = ['14:12', '14:17', '14:22', '14:27', '14:32'].map((s, i) => `<text x="${46 + i * (W - 56) / 4}" y="${H - 8}" fill="#8e8e93" font-size="10.5" text-anchor="${i === 4 ? 'end' : i === 0 ? 'start' : 'middle'}">${s}</text>`).join('');
+  const svg = `<svg width="${W}" height="${H}"><defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#2f8cff" stop-opacity=".32"/><stop offset="1" stop-color="#2f8cff" stop-opacity=".02"/></linearGradient></defs>
+    ${grid}${xt}<path d="${area}" fill="url(#g)"/><path d="${d}" fill="none" stroke="#2f8cff" stroke-width="2"/>
+    <circle cx="${x(N - 1)}" cy="${y(pts[N - 1])}" r="4" fill="#2f8cff" stroke="#fff" stroke-width="1.5"/></svg>`;
+  const rows = [
+    ['14:32:07', '{"power_w":1843,"kwh":5123.7,"phase":"L1"}'],
+    ['14:32:06', '{"power_w":1838,"kwh":5123.7,"phase":"L1"}'],
+    ['14:32:05', '{"power_w":1851,"kwh":5123.7,"phase":"L1"}'],
+    ['14:32:04', '{"power_w":1866,"kwh":5123.6,"phase":"L1"}'],
+    ['14:32:03', '{"power_w":1902,"kwh":5123.6,"phase":"L1"}'],
+    ['14:32:02', '{"power_w":1897,"kwh":5123.6,"phase":"L1"}'],
+    ['14:32:01', '{"power_w":1874,"kwh":5123.6,"phase":"L1"}'],
+    ['14:32:00', '{"power_w":1860,"kwh":5123.6,"phase":"L1"}'],
+    ['14:31:59', '{"power_w":1855,"kwh":5123.6,"phase":"L1"}'],
+    ['14:31:58', '{"power_w":1849,"kwh":5123.6,"phase":"L1"}'],
+    ['14:31:57', '{"power_w":1847,"kwh":5123.6,"phase":"L1"}'],
+    ['14:31:56', '{"power_w":1831,"kwh":5123.6,"phase":"L1"}'],
+  ].map(([t, v]) => `<tr><td class="time">${t}</td><td class="pl">${v}</td></tr>`).join('');
+  return `<div class="col">
+    <div style="display:flex;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)">
+      <div><div style="font-family:var(--mono);font-size:12.5px">home/energy/meter</div><div style="font-size:22px;font-weight:500;margin-top:2px;font-variant-numeric:tabular-nums">1843</div></div>
+      <div class="btn" style="margin-left:auto;padding:0 10px;gap:14px">power_w <span style="font-size:9px;color:var(--text2)">⌃⌄</span></div>
+    </div>
+    <div class="chart-wrap">${svg}</div>
+    <div class="legend">1,200 points</div>
+    <div style="border-top:1px solid var(--line);flex:1;overflow:hidden">
+      <table><colgroup><col style="width:100px"><col></colgroup><thead><tr><th>Time</th><th>Value</th></tr></thead><tbody>${rows}</tbody></table>
+    </div>
+    ${tabs('History')}
+  </div>`;
+}
+function publishPanel() {
+  return `<div class="pub">
+    <div style="display:flex;align-items:flex-start;gap:8px;padding:12px 14px;border-bottom:1px solid #1d1d20">
+      <span class="dot" style="width:8px;height:8px;background:var(--green);margin-top:5px"></span>
+      <div><div style="font-weight:600">Mosquitto</div><div class="sub" style="font-size:11px;color:var(--text2)">broker.local:1883</div></div>
+      <span style="margin-left:auto;font-size:11px;color:var(--text3)">MQTT 5</span>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <div class="r"><span>Topic</span><span style="margin-left:auto;font-family:var(--mono);font-size:12px">devices/<span style="color:var(--orange)">{device}</span>/cmd</span></div>
+      <div class="r"><span>device</span><span style="margin-left:auto;font-family:var(--mono);font-size:12px;background:var(--field);padding:2px 8px;border-radius:5px">sensor-0a3f</span></div>
+      <div class="r"><span>seconds</span><span style="margin-left:auto;font-family:var(--mono);font-size:12px;background:var(--field);padding:2px 8px;border-radius:5px">30</span></div>
+      <div class="r"><span>QoS</span><div class="seg" style="margin-left:auto"><span>0</span><span class="on">1</span><span>2</span></div></div>
+      
+    </div>
+    <div class="lbl">Payload</div>
+    <div class="card" style="padding:8px">
+      <div class="seg" style="justify-content:space-between"><span>Text</span><span class="on">JSON</span><span>Hex</span><span>Base64</span><span>File</span></div>
+      <pre style="background:#1e1e21;border-radius:6px;margin-top:8px;padding:8px 10px;font-size:12px;flex:none">{
+  "action": "set_interval",
+  "seconds": <span style="color:var(--orange)">{seconds}</span>
+}</pre>
+      <div style="display:flex;font-size:11px;color:var(--text2);padding:6px 2px 0"><span>Size</span><span style="margin-left:auto">78 bytes</span></div>
+    </div>
+    <div class="card"><div class="r"><span style="font-size:9px;color:var(--text2)">⌄</span><span>Expect a reply</span></div>
+      <div class="r" style="font-size:12px;color:var(--text2)">Response topic <span style="margin-left:auto;font-family:var(--mono);color:var(--text)">replies/<span style="color:var(--orange)">{device}</span></span></div></div>
+    <div class="lbl" style="padding-top:4px">Commands</div>
+    <div class="card">
+      <div class="r"><span style="color:var(--accent)">${I.send}</span><span>Set report interval</span></div>
+      <div class="r"><span style="color:var(--accent)">${I.send}</span><span>Reboot device</span></div>
+      <div class="r"><span style="color:var(--accent)">${I.send}</span><span>Request firmware info</span></div>
+    </div>
+    <div style="flex:1"></div>
+    <div style="padding:10px 12px;border-top:1px solid #3a3a3f">
+      <div style="font-size:12px;color:var(--green);margin-bottom:8px">● Connected</div>
+      <div style="background:var(--accent);border-radius:7px;height:30px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:500;color:#fff">${I.send} Publish to Mosquitto</div>
+    </div>
+  </div>`;
+}
+
+function win({ pub = false, history = false, rows = 14, mode = 'auto', noSb = false, treeW = 210, q = '', data } = {}) {
+  const center = history ? historyPane() : `<div class="col">${streamToolbar(q)}${streamTable(rows, { topic: pub ? 200 : 230 }, data)}${detail(mode, 'Messages')}</div>`;
+  return `<div class="win">${noSb ? '' : sidebar()}<div class="main">${noSb ? titlebar().replace('<div class="titlebar">', '<div class="titlebar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span style="margin:0 6px">' + I.sidebar + '</span>') : titlebar()}<div class="body">${treePane(treeW)}${center}${pub ? publishPanel() : ''}</div></div></div>`;
+}
+
+// ---------- slides ----------
+const slides = {
+  1: () => `<div class="slide">
+      <div class="head"><h1>MQTT, <em>at a glance.</em></h1><p>A fast, native MQTT client for the Mac. Point a firehose at it.</p></div>
+      <div class="stage" style="top:248px;transform:translateX(-50%) scale(.98)">${win({ rows: 12 })}</div></div>`,
+  2: () => `<div class="slide">
+      <div class="left-copy"><h1>Your whole topic tree, <em>live.</em></h1>
+        <p>Every level with message counts, rates and the latest value as it arrives.</p>
+        <ul><li>Retained values pinned</li><li>Filter thousands of topics instantly</li><li>Clear retained messages in one click</li></ul></div>
+      <div class="stage" style="left:610px;top:70px;transform:scale(1.32);transform-origin:top left">${win({ rows: 22, noSb: true, treeW: 360 })}</div></div>`,
+  3: () => `<div class="slide">
+      <div class="head"><h1>Read any payload. <em>Find any message.</em></h1><p>Pretty-printed JSON, text or hex. Filter by topic, search payloads with regex.</p></div>
+      <div class="stage" style="top:240px;left:auto;right:-40px;transform:scale(1.12);transform-origin:top right">${win({ rows: 9, noSb: true, treeW: 230, q: '"power_w": 1[89]\\d\\d', data: found })}</div></div>`,
+  4: () => `<div class="slide">
+      <div class="head"><h1>Publish, save, <em>send again.</em></h1><p>Placeholders, saved commands, MQTT 5 properties and request/reply in one panel.</p></div>
+      <div class="stage" style="top:240px;transform:translateX(-50%) scale(1.02)">${win({ pub: true, rows: 14, noSb: true, treeW: 230 })}</div></div>`,
+  5: () => `<div class="slide">
+      <div class="left-copy"><h1>Watch the <em>numbers move.</em></h1>
+        <p>Pick any numeric field, even deep inside JSON, and Perch charts it over time.</p>
+        <ul><li>Fields found automatically</li><li>Full history for every topic</li><li>Connection events logged</li></ul></div>
+      <div class="stage" style="left:600px;top:70px;transform:scale(1.0);transform-origin:top left">${win({ history: true, noSb: true, treeW: 200 })}</div></div>`,
+  6: () => {
+    const f = (ic, h, p) => `<div class="feat"><div class="ic">${ic}</div><h3>${h}</h3><p>${p}</p></div>`;
+    const s = (d) => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+    return `<div class="slide">
+      <div class="head" style="top:78px"><img class="appicon" src="icon.png"><h1 style="margin-top:8px">Built for <em>real brokers.</em></h1></div>
+      <div class="grid">
+        ${f(s('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'), 'Keeps up', 'Point a firehose at it. A bounded buffer keeps the UI responsive.')}
+        ${f(s('<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>'), 'MQTT 3.1.1 &amp; 5, TLS', 'Client certificates, user properties, content types and response topics.')}
+        ${f(s('<path d="M21 12a9 9 0 11-3-6.7L21 8M21 3v5h-5"/>'), 'Reconnects on its own', 'Survives broker restarts, Wi‑Fi changes and sleep, then resubscribes.')}
+        ${f(s('<path d="M3 7h6l2 2h10v10H3z"/>'), 'Organised connections', 'Group brokers into folders. Passwords live in your Keychain.')}
+        ${f(s('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>'), 'Private by design', 'Sandboxed and native. No account, no telemetry, no cloud.')}
+        ${f(s('<path d="M4 6h16M4 12h10M4 18h6"/>'), 'Search everything', 'Wildcard topic filters and regex payload search across the whole stream.')}
+      </div></div>`;
+  },
+};
+const n = (location.hash || '#1').slice(1);
+document.getElementById('root').innerHTML = slides[n]();
+</script>
+</body>
+</html>
