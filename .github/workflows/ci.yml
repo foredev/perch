@@ -1,0 +1,36 @@
+# Started by hand only. GitHub lets only people with write access to the repository
+# (Fore maintainers) run a workflow_dispatch workflow, so pull requests from forks
+# never run code on our runners by themselves.
+#
+# To check a pull request: Actions → CI → Run workflow, then pick the PR's branch, or
+# from the terminal: gh workflow run ci.yml --ref <branch>
+name: CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: swift --version
+
+      - name: Unit tests
+        # No Docker on GitHub's macOS runners, so the Mosquitto integration tests skip.
+        env:
+          PERCH_SKIP_DOCKER_TESTS: "1"
+        run: swift test
+
+      - name: Bundle builds and launches
+        run: make bundle-test

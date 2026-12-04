@@ -323,3 +323,14 @@ Integration tests run against a real `eclipse-mosquitto:2` container: connect,
 subscribe with granted QoS, publish, MQTT 5, and recovery after a broker
 restart. They skip automatically when Docker is absent, and
 `PERCH_SKIP_DOCKER_TESTS=1 swift test` skips them deliberately.
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how
+to build, test and submit changes, and [SECURITY.md](SECURITY.md) for reporting
+vulnerabilities privately.
+
+## License
+
+Perch is licensed under the [Apache License 2.0](LICENSE). The Perch name and icon are
+not covered by the license; see [TRADEMARKS.md](TRADEMARKS.md).
