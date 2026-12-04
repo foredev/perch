@@ -20,7 +20,10 @@ for the full design and
 for the current plan.
 
 The icon is a perch — the fish, not the verb. `make icon` re-renders every size and
-packs the `.icns` from one of two sources:
+packs `Resources/Perch.icns` from one of two sources, then stamps a DEV badge on every
+size for `Resources/PerchDev.icns`, the icon of Perch Dev (see [Building](#building)).
+`scripts/icon/build-icns.sh --dev-only` redoes only the badged icon from the existing
+`Perch.icns`, without rendering it again. The sources:
 
 | `PERCH_ICON` | Source |
 |---|---|
@@ -51,8 +54,8 @@ flat.
 make test          # run the test suite
 make bench         # throughput guards, release build, prints the figures
 make run           # run from the terminal, unbundled
-make app           # build dist/Perch.app (ad-hoc signed)
-make icon          # regenerate the app icon
+make app           # build dist/Perch.app as Perch Dev (ad-hoc signed)
+make icon          # regenerate the app icons
 make acknowledgements  # regenerate the bundled licenses after changing dependencies
 make bundle-test   # build the bundle and verify a test copy of it launches
 make check         # both test suites
@@ -62,11 +65,25 @@ open dist/Perch.app
 Maintainers build the Mac App Store package with `make release`. See
 [docs/app-store/releasing.md](docs/app-store/releasing.md).
 
-`make bundle-test` launches a copy of the bundle under the bundle ID
-`dev.fore.perch.bundletest`, without its `container-migration.plist`, so it never moves
-your brokers into the sandbox container. Opening `dist/Perch.app` yourself does: see
-[Where your data lives](#where-your-data-lives) before the first launch, because after
-it `make run` starts with no brokers.
+Perch has two identities, so the App Store version and a build of your own can be
+installed on the same Mac without sharing brokers, passwords or settings.
+`scripts/build-app.sh` picks one with `PERCH_VARIANT`:
+
+| `PERCH_VARIANT` | App | Bundle ID | Built by |
+|---|---|---|---|
+| `dev` (default) | Perch Dev, icon with a DEV badge | `dev.fore.perch.dev` | `make app`, `make bundle-test` |
+| `store` | Perch | `dev.fore.perch` | `make release` |
+
+Both are written to `dist/Perch.app`. `Resources/Info.plist` holds the store values; a dev
+build rewrites the bundle ID and name in its own copy. Only the store build carries
+`container-migration.plist`, which moves an old unsandboxed
+`~/Library/Application Support/Perch` into the container on first launch (see
+[Where your data lives](#where-your-data-lives)). So opening a dev build never empties the
+folder `make run` uses.
+
+`make bundle-test` launches a copy of the dev bundle under the bundle ID
+`dev.fore.perch.bundletest`, so it gets its own empty container and leaves both your
+Perch Dev and your App Store Perch alone.
 
 The bundle is ad-hoc signed, which is enough for your own machines. Distributing
 it to others would mean signing with a Developer ID identity and notarizing —
@@ -82,8 +99,8 @@ Mac App Store requires.
 | `Sources/Perch` | SwiftUI app shell. Deliberately thin. |
 | `Tests/PerchCoreTests` | Unit tests, runnable with `swift test` on a bare machine. |
 | `Tests/scripts` | Shell tests for the bundle. |
-| `scripts/build-app.sh` | Assembles and signs `dist/Perch.app`. |
-| `scripts/icon/` | Draws the app icon; `make icon` regenerates `Resources/Perch.icns`. |
+| `scripts/build-app.sh` | Assembles and signs `dist/Perch.app`, as Perch Dev or as the store build. |
+| `scripts/icon/` | Draws the app icon; `make icon` regenerates `Resources/Perch.icns` and `Resources/PerchDev.icns`. `compile-catalog.sh` compiles an icns into the bundle's `Assets.car`. |
 | `scripts/ui/` | Tools to drive and measure the running app; see its README. |
 
 Logic lives in `PerchCore` so behaviour is verifiable from the terminal without
@@ -335,6 +352,12 @@ The certificate never has to be trusted by Apple; it only has to stay the same, 
 **Or store no password.** A profile with no username never reads the Keychain at all,
 so an anonymous broker such as a local Mosquitto prompts for nothing.
 
+Builds of your own keep passwords under their own Keychain service,
+`dev.fore.Perch.dev`, so a prompt from Perch Dev or `make run` is only ever about those
+passwords, never about the App Store version's under `dev.fore.Perch`. Perch Dev and
+`make run` share `dev.fore.Perch.dev`, so a password saved in one is there in the other,
+though macOS asks separately for each, because they are different programs.
+
 ## Limitations
 
 Deliberate, and worth knowing before you rely on Perch:
@@ -356,19 +379,40 @@ Deliberate, and worth knowing before you rely on Perch:
 
 ## Where your data lives
 
-| What | Where |
-|---|---|
-| Broker profiles | `~/Library/Containers/dev.fore.perch/Data/Library/Application Support/Perch/profiles.json` |
-| Passwords, key passphrases | macOS Keychain, service `dev.fore.Perch` |
-| Window layout | `UserDefaults` under `dev.fore.perch`, key `layout.v1` |
+The App Store Perch and Perch Dev share nothing. `make run` shares only the dev Keychain
+service with Perch Dev.
 
-Perch is sandboxed, so the paths above are inside its container. (An unbundled
-`make run` is not sandboxed and still uses `~/Library/Application Support/Perch`.) The
-bundle carries a `container-migration.plist`, so the first sandboxed launch moves an
-existing `~/Library/Application Support/Perch` into the container and every broker comes
-along. Passwords stay in the Keychain under the service `dev.fore.Perch` — the capital P
-is deliberate and predates the bundle ID — and the move does not touch them. Back up
-`profiles.json` first if you want a way back: the old build looks in the old folder.
+| What | Perch (App Store, `dev.fore.perch`) | Perch Dev (`make app`, `dev.fore.perch.dev`) | `make run` (unbundled) |
+|---|---|---|---|
+| Broker profiles | `~/Library/Containers/dev.fore.perch/Data/Library/Application Support/Perch/profiles.json` | `~/Library/Containers/dev.fore.perch.dev/Data/Library/Application Support/Perch/profiles.json` | `~/Library/Application Support/Perch/profiles.json` |
+| Passwords, key passphrases | Keychain, service `dev.fore.Perch` | Keychain, service `dev.fore.Perch.dev` | Keychain, service `dev.fore.Perch.dev` |
+| Window layout | `UserDefaults` under `dev.fore.perch`, key `layout.v2` | `UserDefaults` under `dev.fore.perch.dev`, key `layout.v2` | `UserDefaults` of the `Perch` executable, key `layout.v2` |
+
+The two apps are sandboxed, so their files live inside their own containers. `make run`
+is not sandboxed and uses `~/Library/Application Support/Perch` directly. It shares the
+Keychain service `dev.fore.Perch.dev` with Perch Dev, but not its profiles.
+
+The Keychain service is chosen from the bundle ID when Perch starts: only the App Store
+bundle `dev.fore.perch` uses `dev.fore.Perch`. That name predates the bundle ID, and its
+capital P is deliberate: passwords saved by earlier versions live there, and renaming it
+would lose them. Every other build, including `make run` and test copies, uses
+`dev.fore.Perch.dev`.
+
+Only the App Store build carries a `container-migration.plist`. On its first launch macOS
+moves an existing `~/Library/Application Support/Perch` into its container, so someone
+upgrading from a pre-sandbox build keeps every broker. Back up `profiles.json` first if
+you want a way back: the old build looks in the old folder. Perch Dev never migrates, and
+starts with no brokers.
+
+**If you used dev builds before the split.** Until the two identities existed, `make app`
+built a sandboxed bundle with the App Store bundle ID. Its brokers are in
+`~/Library/Containers/dev.fore.perch`, so they now show up in the App Store version, and
+the passwords it saved are under `dev.fore.Perch`, which the App Store version reads too.
+Perch Dev starts empty. To give it the same brokers, quit Perch Dev and copy that
+`profiles.json` into `~/Library/Containers/dev.fore.perch.dev/Data/Library/Application
+Support/Perch/` (launch Perch Dev once first, so the container exists), then enter the
+passwords again. Certificate and key files have to be chosen again too, because their
+bookmarks only work for the app that made them.
 
 `profiles.json` is pretty-printed, key-sorted and **contains no secrets**, so it
 is safe to read, diff and share. (Certificate files are recorded as a path plus a

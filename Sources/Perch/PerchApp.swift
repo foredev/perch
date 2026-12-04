@@ -99,7 +99,7 @@ struct PerchApp: App {
             HelpCommands()
         }
 
-        Window("About Perch", id: PerchWindow.about) {
+        Window(AppName.aboutTitle, id: PerchWindow.about) {
             AboutView()
         }
         .windowResizability(.contentSize)

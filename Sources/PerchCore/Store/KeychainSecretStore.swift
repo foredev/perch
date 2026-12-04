@@ -5,10 +5,28 @@ import Security
 public struct KeychainSecretStore: SecretStore {
     public let service: String
 
-    /// The capital P is deliberate. The bundle ID became `dev.fore.perch` to match the App
-    /// Store registration, but passwords already saved live under this service name, and
-    /// changing it would make every existing install forget them.
-    public init(service: String = "dev.fore.Perch") {
+    /// The bundle ID of the App Store build.
+    public static let storeBundleIdentifier = "dev.fore.perch"
+
+    /// The service the App Store build keeps passwords under. The capital P is deliberate.
+    /// The bundle ID became `dev.fore.perch` to match the App Store registration, but
+    /// passwords already saved live under this service name, and changing it would make
+    /// every existing install forget them.
+    public static let storeService = "dev.fore.Perch"
+
+    /// The service every other build uses: Perch Dev (`dev.fore.perch.dev`), test copies
+    /// of the bundle and the unbundled `make run`. Keeping it apart means a dev build never
+    /// reads, overwrites or deletes the passwords of the App Store build on the same Mac.
+    public static let developmentService = "dev.fore.Perch.dev"
+
+    /// The Keychain service for a build with this bundle ID. Only the App Store bundle
+    /// gets the store service; anything else, including no bundle ID at all, is a
+    /// development build.
+    public static func defaultService(forBundleIdentifier bundleIdentifier: String?) -> String {
+        bundleIdentifier == storeBundleIdentifier ? storeService : developmentService
+    }
+
+    public init(service: String = KeychainSecretStore.defaultService(forBundleIdentifier: Bundle.main.bundleIdentifier)) {
         self.service = service
     }
 

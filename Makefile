@@ -10,10 +10,10 @@ test: ## Run the PerchCore test suite
 run: ## Build and run Perch from the terminal (no bundle)
 	swift run Perch
 
-icon: ## Regenerate Resources/Perch.icns from scripts/icon/make-icon.swift
+icon: ## Regenerate Resources/Perch.icns and the DEV-badged Resources/PerchDev.icns
 	./scripts/icon/build-icns.sh
 
-app: ## Build dist/Perch.app, ad-hoc signed
+app: ## Build dist/Perch.app as Perch Dev (dev.fore.perch.dev), ad-hoc signed
 	./scripts/build-app.sh
 
 release: ## Build, sign and validate dist/Perch.pkg for the App Store (docs/app-store/releasing.md)

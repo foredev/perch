@@ -133,7 +133,7 @@ struct TopicSelection: Equatable {
                 .inspectorColumnWidth(min: 300, ideal: 360, max: 560)
             }
         }
-        .navigationTitle("Perch")
+        .navigationTitle(AppName.display)
         // A stale selection from the previous broker would fill this broker's
         // placeholders with a topic nobody can see selected.
         .onChange(of: model.selectedProfileID) { topicSelection = nil }
