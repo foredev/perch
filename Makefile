@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help test run app acknowledgements release release-upload bundle-test check clean
+.PHONY: help test run app acknowledgements release release-upload release-record bundle-test check clean
 
 help: ## Show available targets
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*##' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -19,8 +19,11 @@ app: ## Build dist/Perch.app, ad-hoc signed
 release: ## Build, sign and validate dist/Perch.pkg for the App Store (docs/app-store/releasing.md)
 	./scripts/release.sh
 
-release-upload: ## As release, then upload the package to App Store Connect
+release-upload: ## As release from a clean main, then upload, tag v<version> and draft a GitHub Release
 	./scripts/release.sh --upload
+
+release-record: ## Only tag and draft the GitHub Release for the uploaded commit, when that failed after an upload
+	./scripts/release.sh --record-only
 
 acknowledgements: ## Regenerate Resources/Acknowledgements.txt after changing dependencies
 	./scripts/acknowledgements.sh
