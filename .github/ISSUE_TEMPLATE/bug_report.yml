@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in Perch doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please don't include broker passwords, private keys or other secrets.
+        Security problems go through private reporting instead, see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Connect to ...
+        2. Subscribe to ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: perch-version
+    attributes:
+      label: Perch version
+      description: From Perch → About Perch, or the commit you built from.
+    validations:
+      required: true
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version
+    validations:
+      required: true
+  - type: input
+    id: broker
+    attributes:
+      label: Broker
+      description: Broker software and version, e.g. Mosquitto 2.0.18, EMQX 5, HiveMQ Cloud.
+  - type: dropdown
+    id: mqtt-version
+    attributes:
+      label: MQTT version
+      options:
+        - "3.1.1"
+        - "5"
+        - Both / not sure
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport
+      options:
+        - TCP (mqtt://)
+        - TLS (mqtts://)
+        - Mutual TLS
+        - WebSocket (ws://)
+        - Secure WebSocket (wss://)
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, logs, sample payloads.
