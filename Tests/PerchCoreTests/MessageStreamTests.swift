@@ -90,9 +90,8 @@ import Testing
         }
         let stream = MessageStream(store: store, rowLimit: 2_000)
 
-        let start = ContinuousClock.now
-        let rows = stream.rows()
-        let seconds = Double((ContinuousClock.now - start) / .seconds(1))
+        var rows: [MessageRow] = []
+        let seconds = fastestSeconds { rows = stream.rows() }
 
         #expect(rows.count == 2_000)
         // Generous on purpose: the point is that 250 000 held messages do not become

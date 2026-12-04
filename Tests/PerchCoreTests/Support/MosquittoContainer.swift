@@ -125,7 +125,20 @@ final class MosquittoContainer {
             if Self.run("/usr/bin/env", ["docker", "inspect", name]).status != 0 { break }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        try start()
+        // Docker frees the published host ports a moment after the container is gone, so
+        // an immediate start can fail with "port is already allocated". Retry only that.
+        let portDeadline = Date().addingTimeInterval(10)
+        while true {
+            do {
+                try start()
+                break
+            } catch let ContainerError.startFailed(output)
+                where output.contains("port is already allocated") && Date() < portDeadline {
+                // The failed run leaves a created-but-not-started container behind.
+                _ = Self.run("/usr/bin/env", ["docker", "rm", "-f", name])
+                Thread.sleep(forTimeInterval: 0.2)
+            }
+        }
         try waitUntilAccepting()
     }
 
@@ -171,11 +184,20 @@ final class MosquittoContainer {
     private func waitUntilAccepting(timeout: TimeInterval = 30) throws {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if Self.canConnect(port: port) { return }
+            // The port probe alone is not enough: Mosquitto opens its listeners one at a
+            // time and Docker's port forwarding accepts before the listener behind it
+            // exists, so a TLS test could start while 8883 still refused connections.
+            // "running" is logged only once every listener is open.
+            if Self.canConnect(port: port), isRunning { return }
             Thread.sleep(forTimeInterval: 0.2)
         }
         let logs = Self.run("/usr/bin/env", ["docker", "logs", name]).output
         throw ContainerError.neverBecameReady(logs)
+    }
+
+    private var isRunning: Bool {
+        // Only this run's logs: restart() reuses the name, but --rm removed the old container.
+        Self.run("/usr/bin/env", ["docker", "logs", name]).output.contains(" running")
     }
 
     private static func canConnect(port: Int) -> Bool {

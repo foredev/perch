@@ -12,23 +12,30 @@ import Testing
     }
 
     @Test func ingestOfTwoHundredThousandMessagesStaysUnderBudget() {
-        let store = MessageStore(capacity: 250_000, byteBudget: 256 << 20)
         let payload = Data(#"{"soc":78.4,"mode":"charging","w":1420}"#.utf8)
         let topics = (0..<2_000).map { "fore/tele/unit-\($0)/status" }
         let count = 200_000
 
-        let seconds = elapsed {
+        // Each run gets a fresh store. Its allocation is part of the measurement, but it is
+        // tiny next to 200 000 ingests.
+        var stores: [MessageStore] = []
+        let seconds = fastestSeconds {
+            let store = MessageStore(capacity: 250_000, byteBudget: 256 << 20)
             for index in 0..<count {
                 store.ingest(topic: topics[index % topics.count], payload: payload, qos: .atMostOnce, retained: false)
             }
+            stores.append(store)
+        }
+        for store in stores {
+            #expect(store.statistics.totalIngested == UInt64(count))
+            #expect(store.statistics.topicCount == topics.count)
         }
 
         let rate = Double(count) / seconds
         print(String(format: "ingest: %d messages in %.3f s = %.0f msg/s", count, seconds, rate))
-        #expect(store.statistics.totalIngested == UInt64(count))
-        #expect(store.statistics.topicCount == topics.count)
         // The design promises thousands per second sustained; this is the floor, well
-        // below what a release build manages, so the test does not fail on a busy machine.
+        // below what a release build manages, so it catches a change that makes ingest an
+        // order of magnitude slower rather than ordinary noise.
         #expect(rate > 50_000, "ingest fell to \(Int(rate)) msg/s")
         #expect(seconds < 8)
     }
