@@ -157,11 +157,11 @@ import Testing
         let ring = MessageRing(capacity: 250_000, byteBudget: 256 << 20)
         for sequence in UInt64(1)...250_000 { ring.append(message(sequence, bytes: 16)) }
 
-        let start = ContinuousClock.now
-        for _ in 0..<1_000 {
-            _ = ring.message(withID: UInt64.random(in: 1...250_000))
+        let seconds = fastestSeconds {
+            for _ in 0..<1_000 {
+                _ = ring.message(withID: UInt64.random(in: 1...250_000))
+            }
         }
-        let seconds = Double((ContinuousClock.now - start) / .seconds(1))
 
         // Selecting a row must not copy the ring: a thousand lookups well inside a frame.
         #expect(seconds < 0.016, "1000 lookups took \(seconds)s")

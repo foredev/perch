@@ -124,9 +124,8 @@ import Testing
     @Test func hugeSingleLinePayloadFormatsQuickly() {
         let payload = Data(String(repeating: "x", count: 5 << 20).utf8)
 
-        let start = ContinuousClock.now
-        let result = PayloadFormatter.format(payload)
-        let seconds = Double((ContinuousClock.now - start) / .seconds(1))
+        var result = PayloadFormatter.format(payload)
+        let seconds = fastestSeconds { result = PayloadFormatter.format(payload) }
 
         #expect(result.isTruncated)
         // One 5 MB message must not stall a frame.

@@ -125,7 +125,20 @@ final class MosquittoContainer {
             if Self.run("/usr/bin/env", ["docker", "inspect", name]).status != 0 { break }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        try start()
+        // Docker frees the published host ports a moment after the container is gone, so
+        // an immediate start can fail with "port is already allocated". Retry only that.
+        let portDeadline = Date().addingTimeInterval(10)
+        while true {
+            do {
+                try start()
+                break
+            } catch let ContainerError.startFailed(output)
+                where output.contains("port is already allocated") && Date() < portDeadline {
+                // The failed run leaves a created-but-not-started container behind.
+                _ = Self.run("/usr/bin/env", ["docker", "rm", "-f", name])
+                Thread.sleep(forTimeInterval: 0.2)
+            }
+        }
         try waitUntilAccepting()
     }
 
