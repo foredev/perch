@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help test run app bundle-test check clean
+.PHONY: help test run app release release-upload bundle-test check clean
 
 help: ## Show available targets
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*##' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -15,6 +15,12 @@ icon: ## Regenerate Resources/Perch.icns from scripts/icon/make-icon.swift
 
 app: ## Build dist/Perch.app, ad-hoc signed
 	./scripts/build-app.sh
+
+release: ## Build, sign and validate dist/Perch.pkg for the App Store (docs/app-store/releasing.md)
+	./scripts/release.sh
+
+release-upload: ## As release, then upload the package to App Store Connect
+	./scripts/release.sh --upload
 
 bench: ## Run the throughput guards in release and print the figures
 	swift test -c release --filter ThroughputTests 2>&1 | grep -E 'ingest:|bounded:|explosion:|concurrent:|with drain:'

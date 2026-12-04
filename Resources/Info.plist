@@ -41,6 +41,10 @@
 			<dict/>
 		</dict>
 	</array>
+	<!-- Perch encrypts only with standard TLS, which is exempt from export documentation,
+	     so App Store Connect skips the encryption question on every upload. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSSupportsAutomaticTermination</key>
