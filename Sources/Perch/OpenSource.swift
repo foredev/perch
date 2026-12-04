@@ -10,6 +10,19 @@ enum PerchLinks {
     static let fore = URL(string: "https://fore.dev")!
 }
 
+/// The name this build shows for itself: "Perch" for the App Store build, "Perch Dev" for
+/// `make app` (build-app.sh rewrites the bundle's name), and "Perch" when run unbundled.
+enum AppName {
+    static let display: String = {
+        let info = Bundle.main.infoDictionary
+        let name = (info?["CFBundleDisplayName"] as? String) ?? (info?["CFBundleName"] as? String)
+        guard let name, !name.isEmpty else { return "Perch" }
+        return name
+    }()
+
+    static let aboutTitle = "About " + display
+}
+
 /// Window identifiers for openWindow.
 enum PerchWindow {
     static let about = "about"
@@ -104,7 +117,7 @@ struct AboutView: View {
                 .accessibilityHidden(true)
 
             VStack(spacing: 3) {
-                Text("Perch").font(.title.weight(.semibold))
+                Text(AppName.display).font(.title.weight(.semibold))
                 Text(version)
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -194,7 +207,7 @@ struct OpenWindowButton: View {
 struct HelpCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
-            OpenWindowButton(title: "About Perch", id: PerchWindow.about)
+            OpenWindowButton(title: AppName.aboutTitle, id: PerchWindow.about)
         }
         // Replaces the default "Perch Help", which only says help is not available.
         CommandGroup(replacing: .help) {
