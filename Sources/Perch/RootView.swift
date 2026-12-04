@@ -9,8 +9,10 @@ struct RootView: View {
     @State private var subscribing: SubscribeTarget?
     /// Shared so selecting a topic in the tree narrows the stream.
     @State private var streamFilter = MessageFilter()
-    /// Shared so the main pane can show the selected topic's history.
-    @State private var selectedTopic: String?
+    /// Shared so the main pane can show the selected topic's history. Kept with the
+    /// broker it was selected on: views rebuilt for a newly selected broker can read it
+    /// before any onChange has cleared it, and must not see the previous broker's topic.
+    @State private var topicSelection: TopicSelection?
     /// Shared so the topic tree can switch the main pane to the chart.
     @State private var mainTab: MainTab = .messages
     /// Width the tree pane had when the current divider drag began.
@@ -21,6 +23,17 @@ struct RootView: View {
     @State private var initialSidebarWidth: Double
     /// Saves the sidebar width once a drag settles, not on every frame of it.
     @State private var sidebarSave: Task<Void, Never>?
+    /// A topic selected in the tree, and the broker whose tree it was selected in.
+struct TopicSelection: Equatable {
+    let profileID: UUID
+    let topic: String
+}
+
+/// A retained command waiting for confirmation, from a menu or the command list.
+    @State private var pendingRetained: PendingCommand?
+    /// Why a send from a menu failed. The composer shows its own errors inline; a menu
+    /// has nowhere to, so this becomes an alert.
+    @State private var sendFailure: String?
 
     init(model: AppModel, layout: Binding<LayoutState>) {
         self.model = model
@@ -52,7 +65,7 @@ struct RootView: View {
                                 model: model,
                                 profileID: id,
                                 streamFilter: $streamFilter,
-                                selectedTopic: $selectedTopic,
+                                selectedTopic: selectedTopicBinding,
                                 mainTab: $mainTab
                             )
                                 .id(id)
@@ -82,7 +95,7 @@ struct RootView: View {
                         profileID: id,
                         layout: $layout,
                         filter: $streamFilter,
-                        selectedTopic: $selectedTopic,
+                        selectedTopic: selectedTopicBinding,
                         tab: $mainTab
                     )
                         .id(id)
@@ -96,8 +109,59 @@ struct RootView: View {
                     .frame(minWidth: 360, maxWidth: .infinity)
                 }
             }
+            .inspector(isPresented: $layout.isPublishPanelOpen) {
+                Group {
+                    if let id = model.selectedProfileID {
+                        PublishPanel(
+                            model: model,
+                            profileID: id,
+                            selectedTopic: selectedTopic,
+                            showReplies: showReplies
+                        )
+                        .id(id)
+                    } else {
+                        Placeholder(
+                            icon: "paperplane",
+                            title: "No broker selected",
+                            detail: "Add a broker to publish to it."
+                        )
+                    }
+                }
+                .inspectorColumnWidth(min: 300, ideal: 360, max: 560)
+            }
         }
         .navigationTitle("Perch")
+        // A stale selection from the previous broker would fill this broker's
+        // placeholders with a topic nobody can see selected.
+        .onChange(of: model.selectedProfileID) { topicSelection = nil }
+        .onChange(of: topicSelection) { _, selection in
+            guard let selection else { return }
+            model.fillDraftPlaceholders(fromTopic: selection.topic, for: selection.profileID)
+        }
+        .environment(\.publishActions, publishActions)
+        .confirmationDialog(
+            RetainedConfirmation.title,
+            isPresented: Binding(get: { pendingRetained != nil }, set: { if !$0 { pendingRetained = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingRetained
+        ) { pending in
+            Button("Publish Retained", role: .destructive) { send(pending.match, on: pending.profileID) }
+            Button("Cancel", role: .cancel) {}
+        } message: { pending in
+            Text(RetainedConfirmation.message(
+                topic: Placeholders.resolve(pending.match.command.topic, values: pending.match.values),
+                isEmpty: pending.match.command.payload.isEmpty
+            ))
+        }
+        .alert(
+            "Could not publish",
+            isPresented: Binding(get: { sendFailure != nil }, set: { if !$0 { sendFailure = nil } }),
+            presenting: sendFailure
+        ) { _ in
+            Button("OK") {}
+        } message: { failure in
+            Text(failure)
+        }
         .sheet(item: $editing) { target in
             BrokerEditor(model: model, existing: target.profile, newFolder: target.newFolder)
         }
@@ -116,6 +180,16 @@ struct RootView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 ConnectButton(model: model)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    layout.isPublishPanelOpen.toggle()
+                } label: {
+                    Label("Publish", systemImage: "paperplane")
+                }
+                .help(layout.isPublishPanelOpen
+                      ? "Hide the publish panel (⇧⌘P)"
+                      : "Compose a message for this broker (⇧⌘P)")
             }
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -143,6 +217,63 @@ struct RootView: View {
         }
     }
 
+    /// The selected topic, as long as it belongs to the selected broker.
+    private var selectedTopic: String? {
+        guard let topicSelection, topicSelection.profileID == model.selectedProfileID else { return nil }
+        return topicSelection.topic
+    }
+
+    private var selectedTopicBinding: Binding<String?> {
+        Binding(
+            get: { selectedTopic },
+            set: { topic in
+                if let topic, let id = model.selectedProfileID {
+                    topicSelection = TopicSelection(profileID: id, topic: topic)
+                } else {
+                    topicSelection = nil
+                }
+            }
+        )
+    }
+
+    private var publishActions: PublishActions {
+        PublishActions(
+            open: { layout.isPublishPanelOpen = true },
+            sendCommand: { match, id in
+                if match.command.retain {
+                    pendingRetained = PendingCommand(match: match, profileID: id)
+                } else {
+                    send(match, on: id)
+                }
+            },
+            resend: { detail, id in
+                report { await model.resend(detail, on: id) }
+            }
+        )
+    }
+
+    private func send(_ match: CommandMatch, on id: UUID) {
+        report { await model.sendCommand(match.command, values: match.values, on: id) }
+    }
+
+    private func report(_ send: @escaping @MainActor () async -> String?) {
+        Task {
+            if let failure = await send() {
+                sendFailure = failure
+            } else {
+                // A send from a menu changes nothing on screen by itself. The panel says
+                // what went out and offers Show Replies, so a success opens it.
+                layout.isPublishPanelOpen = true
+            }
+        }
+    }
+
+    /// Show Replies: the traffic around a sent topic, in the stream.
+    private func showReplies(_ filter: String) {
+        streamFilter.topicFilter = filter
+        mainTab = .messages
+    }
+
     private func openSubscriptionEditor(_ existing: Subscription?) {
         guard let id = model.selectedProfileID else { return }
         subscribing = SubscribeTarget(profileID: id, existing: existing)
@@ -163,6 +294,13 @@ struct SubscribeTarget: Identifiable {
     let profileID: UUID
     let existing: Subscription?
     var id: String { "\(profileID)-\(existing?.id.uuidString ?? "new")" }
+}
+
+/// A retained command waiting for the user to confirm, and the broker it is for.
+struct PendingCommand: Identifiable {
+    let match: CommandMatch
+    let profileID: UUID
+    var id: UUID { match.id }
 }
 
 /// Connect or disconnect the selected broker. In the toolbar rather than hover-only, so

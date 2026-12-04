@@ -75,19 +75,24 @@ public struct LayoutState: Codable, Sendable, Equatable {
     public var topicTree: PaneState
     /// Height of the payload inspector under the message list, as last dragged.
     public private(set) var payloadHeight: Double
+    /// Whether the publish inspector is showing. Closed by default: most sessions only
+    /// watch, and an empty composer would be clutter.
+    public var isPublishPanelOpen: Bool
 
     public init(
         sidebar: PaneState = PaneState(preferredWidth: 280, minimumWidth: 180, maximumWidth: 480),
         topicTree: PaneState = PaneState(preferredWidth: 320, minimumWidth: 200, maximumWidth: 700),
-        payloadHeight: Double = LayoutState.defaultPayloadHeight
+        payloadHeight: Double = LayoutState.defaultPayloadHeight,
+        isPublishPanelOpen: Bool = false
     ) {
         self.sidebar = sidebar
         self.topicTree = topicTree
         self.payloadHeight = max(payloadHeight, Self.minimumPayloadHeight)
+        self.isPublishPanelOpen = isPublishPanelOpen
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sidebar, topicTree, payloadHeight
+        case sidebar, topicTree, payloadHeight, isPublishPanelOpen
     }
 
     /// Written by hand so a layout saved before a field existed keeps the rest of itself.
@@ -98,6 +103,8 @@ public struct LayoutState: Codable, Sendable, Equatable {
         topicTree = try container.decodeIfPresent(PaneState.self, forKey: .topicTree) ?? defaults.topicTree
         payloadHeight = try container.decodeIfPresent(Double.self, forKey: .payloadHeight)
             ?? defaults.payloadHeight
+        isPublishPanelOpen = try container.decodeIfPresent(Bool.self, forKey: .isPublishPanelOpen)
+            ?? defaults.isPublishPanelOpen
     }
 
     /// The payload pane's height in a pane `available` points tall: the saved height,

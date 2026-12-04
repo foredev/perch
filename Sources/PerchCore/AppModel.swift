@@ -24,6 +24,12 @@ public final class AppModel {
     private var coalescers: [UUID: Coalescer] = [:]
     private var ingestStatistics: [UUID: IngestStatistics] = [:]
     private var ingestRates: [UUID: Double] = [:]
+    /// The message being composed for each broker. Kept per profile so switching brokers
+    /// swaps the draft with it: a half-written message never moves to another broker.
+    /// In memory only.
+    private var drafts: [UUID: PublishDraft] = [:]
+    /// Mirrors of each connection's reply tracker, refreshed when a send or reply lands.
+    private var recentSendLogs: [UUID: RecentSends] = [:]
     private let networkMonitor: any NetworkPathMonitoring
 
     public init(
@@ -224,6 +230,7 @@ public final class AppModel {
             eventLogs[id] = EventLog()
             observe(connection, id: id)
             startCoalescing(connection, id: id)
+            watchReplies(connection, id: id)
             await connection.setAutoReconnect(true)
         }
         await connection.connect()
@@ -272,46 +279,183 @@ public final class AppModel {
     }
 
     public func publish(_ publish: SavedPublish, on id: UUID) async {
-        guard let connection = connections[id] else {
-            lastError = "Not connected"
-            return
+        if let error = await send(publish, on: id) {
+            lastError = error
         }
-        do {
-            try await connection.publish(publish)
-        } catch {
-            lastError = error.localizedDescription
-        }
-        await refresh(id)
     }
 
-    /// Sends a composed draft. Returns the error text on failure so the panel can show it.
+    /// Sends a composed draft, placeholders filled. Returns the error text on failure so
+    /// the panel can show it; on success `latestSend(for:)` describes what went out.
     @discardableResult
     public func publish(_ draft: PublishDraft, on id: UUID) async -> String? {
-        guard let connection = connections[id] else { return "Not connected" }
-        defer { Task { await refresh(id) } }
+        guard connections[id] != nil else { return "Not connected" }
+        var draft = draft
+        draft.responseTopicApplies = isV5(id)
         do {
-            try await connection.publish(draft.makeSavedPublish(name: "ad hoc"))
-            return nil
+            return await send(try draft.makeOutgoing(), on: id)
         } catch {
-            let message = error.localizedDescription
-            lastError = message
-            return message
+            return error.localizedDescription
         }
     }
 
-    /// Re-fires a saved message as it was stored.
+    /// Re-fires a saved command. Placeholders must be filled by the caller: a command
+    /// that needs values is sent through `sendCommand(_:values:on:)` or loaded instead.
     @discardableResult
     public func publishSaved(_ message: SavedPublish, on id: UUID) async -> String? {
+        await publish(PublishDraft(message), on: id)
+    }
+
+    /// Sends a command with placeholder values, as from the topic tree's Send menu.
+    @discardableResult
+    public func sendCommand(_ command: SavedPublish, values: [String: String], on id: UUID) async -> String? {
+        await publish(PublishDraft(command, values: values), on: id)
+    }
+
+    /// Sends a received message again, to the same broker: same topic, payload and QoS,
+    /// never retained.
+    @discardableResult
+    public func resend(_ message: Message, on id: UUID) async -> String? {
+        guard let topic = connections[id]?.store.topicIndex.topic(for: message.topicID) else {
+            return "Not connected"
+        }
+        return await send(SavedPublish.resend(of: message, topic: topic), on: id)
+    }
+
+    /// Resend from the stream's row menu, which holds a `MessageDetail` rather than a
+    /// `Message`.
+    @discardableResult
+    public func resend(_ detail: MessageDetail, on id: UUID) async -> String? {
+        await send(SavedPublish.resend(of: detail), on: id)
+    }
+
+    /// Every send goes through here, so each one lands in the recent-sends log.
+    ///
+    /// On MQTT 5 a response topic turns the send into a request: it gets correlation data
+    /// if it has none, the connection subscribes to the response topic, and the send is
+    /// recorded before it goes out, so even an instant reply finds it.
+    private func send(_ message: SavedPublish, on id: UUID) async -> String? {
         guard let connection = connections[id] else { return "Not connected" }
         defer { Task { await refresh(id) } }
+
+        var message = message
+        let isRequest = isV5(id) && !(message.properties.responseTopic ?? "").isEmpty
+        if !isRequest {
+            // 3.1.1 has no properties; an empty response topic is no response topic.
+            if message.properties.responseTopic?.isEmpty == true { message.properties.responseTopic = nil }
+        }
+        if isRequest, message.properties.correlationData == nil {
+            message.properties.correlationData = ReplyTracker.makeCorrelationData()
+        }
+
+        // Without MQTT 5 nothing can pair a reply, so the log must not claim to wait
+        // for one.
+        let sent = SentMessage(
+            topic: message.topic,
+            byteCount: message.payload.count,
+            qos: message.qos,
+            retain: message.retain,
+            responseTopic: isRequest ? message.properties.responseTopic : nil,
+            correlationData: isRequest ? message.properties.correlationData : nil
+        )
+        // Recorded before subscribing as well as before publishing: a send finishing
+        // meanwhile releases reply subscriptions no logged send needs, and this one's
+        // must not be among them.
+        connection.replies.record(sent)
         do {
+            if isRequest, let responseTopic = message.properties.responseTopic {
+                try await connection.subscribeForReplies(on: responseTopic)
+            }
             try await connection.publish(message)
+            recentSendLogs[id] = connection.replies.snapshot()
+            await connection.releaseUnusedReplySubscriptions()
             return nil
         } catch {
+            connection.replies.remove(sent.id)
+            recentSendLogs[id] = connection.replies.snapshot()
             let text = error.localizedDescription
             lastError = text
             return text
         }
+    }
+
+    // MARK: - Composer
+
+    /// The draft for a broker. A broker nobody has composed for gets an empty one.
+    public func draft(for id: UUID) -> PublishDraft {
+        var draft = drafts[id] ?? PublishDraft()
+        // Set on every read rather than stored, so a broker edited from MQTT 5 to 3.1.1
+        // stops asking for a response topic it can no longer send.
+        draft.responseTopicApplies = isV5(id)
+        return draft
+    }
+
+    private func isV5(_ id: UUID) -> Bool {
+        profiles.first { $0.id == id }?.version == .v5
+    }
+
+    public func setDraft(_ draft: PublishDraft, for id: UUID) {
+        drafts[id] = draft
+    }
+
+    /// Fills the draft's placeholders from a topic, as when a tree node is selected.
+    /// Does nothing when the draft's topic does not fit it.
+    public func fillDraftPlaceholders(fromTopic topic: String, for id: UUID) {
+        var draft = draft(for: id)
+        if draft.fillPlaceholders(fromTopic: topic) {
+            drafts[id] = draft
+        }
+    }
+
+    /// Publish to This Topic: points the draft at a topic and keeps the rest of it.
+    ///
+    /// A loaded command stops being that command once its topic is replaced: otherwise
+    /// Update would overwrite the command's template with one node's concrete topic.
+    public func setDraftTopic(_ topic: String, for id: UUID) {
+        var draft = draft(for: id)
+        if draft.topic != topic {
+            draft.commandID = nil
+            draft.commandName = ""
+        }
+        draft.topic = topic
+        drafts[id] = draft
+    }
+
+    /// Loads a command into the draft, filling what `topic` reveals of its placeholders.
+    public func loadCommand(_ command: SavedPublish, fillingFrom topic: String? = nil, for id: UUID) {
+        var draft = PublishDraft(command)
+        if let topic { draft.fillPlaceholders(fromTopic: topic) }
+        drafts[id] = draft
+    }
+
+    /// Edit and Resend: a received message as a new draft for the same broker.
+    public func loadResend(_ message: Message, for id: UUID) {
+        guard let topic = connections[id]?.store.topicIndex.topic(for: message.topicID) else { return }
+        drafts[id] = PublishDraft(resending: message, topic: topic)
+    }
+
+    public func loadResend(_ detail: MessageDetail, for id: UUID) {
+        drafts[id] = PublishDraft(resending: detail)
+    }
+
+    /// The commands that can be sent for `topic` without asking for anything, with the
+    /// placeholder values the topic supplies.
+    public func commands(fitting topic: String, on id: UUID) -> [CommandMatch] {
+        let includingResponseTopic = isV5(id)
+        return savedPublishes(for: id).compactMap { command in
+            command.values(fitting: topic, includingResponseTopic: includingResponseTopic)
+                .map { CommandMatch(command: command, values: $0) }
+        }
+    }
+
+    // MARK: - Recent sends
+
+    /// Recent sends on a broker, newest first, with any replies paired to them.
+    public func recentSends(for id: UUID) -> [SentMessage] {
+        recentSendLogs[id]?.sends ?? []
+    }
+
+    public func latestSend(for id: UUID) -> SentMessage? {
+        recentSendLogs[id]?.latest
     }
 
     // MARK: - Subscriptions
@@ -512,6 +656,18 @@ public final class AppModel {
         ingestRates[id] = 0
     }
 
+    /// Replies are few, so each batch hops to the main actor directly rather than
+    /// waiting for the frame drain, which skips its work while the stream is paused.
+    private func watchReplies(_ connection: BrokerConnection, id: UUID) {
+        let replies = connection.replies
+        replies.setOnChange { [weak self, weak replies] in
+            Task { @MainActor in
+                guard let replies else { return }
+                self?.recentSendLogs[id] = replies.snapshot()
+            }
+        }
+    }
+
     private func tearDown(_ id: UUID) {
         observers[id]?.forEach { $0.cancel() }
         observers[id] = nil
@@ -521,6 +677,8 @@ public final class AppModel {
         ingestRates[id] = nil
         states[id] = nil
         eventLogs[id] = nil
+        drafts[id] = nil
+        recentSendLogs[id] = nil
         if let connection = connections.removeValue(forKey: id) {
             Task { await connection.disconnect() }
         }

@@ -44,20 +44,29 @@ struct PerchApp: App {
                 .keyboardShortcut("l", modifiers: .command)
                 .disabled(model.selectedProfileID == nil)
 
+                Button(layout.wrappedValue.isPublishPanelOpen ? "Hide Publish Panel" : "Publish…") {
+                    layout.isPublishPanelOpen.wrappedValue.toggle()
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+
                 Divider()
 
+                // No Space shortcut here: a menu key equivalent wins over text fields, so
+                // every space typed into a topic or payload paused the stream. The stream
+                // and the tree handle Space themselves while they have focus.
                 Button("Pause Stream") {
                     guard let id = model.selectedProfileID else { return }
                     model.togglePause(id)
                 }
-                .keyboardShortcut(.space, modifiers: [])
                 .disabled(model.selectedProfileID.map { model.store(for: $0) == nil } ?? true)
 
                 Button("Clear Received Messages") {
                     guard let id = model.selectedProfileID else { return }
                     model.clearHistory(id)
                 }
-                .keyboardShortcut(.delete, modifiers: .command)
+                // Not ⌘⌫, which text fields use to delete to the start of the line: as a
+                // menu shortcut it cleared every message instead.
+                .keyboardShortcut(.delete, modifiers: [.command, .shift])
                 .disabled(model.selectedProfileID.map { model.store(for: $0) == nil } ?? true)
 
                 Button("Resubscribe") {
@@ -67,6 +76,9 @@ struct PerchApp: App {
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(model.selectedProfileID.map { !model.state(for: $0).isConnected } ?? true)
             }
+            // Perch has nothing to print, and the default Page Setup… would claim ⇧⌘P
+            // from Publish….
+            CommandGroup(replacing: .printItem) {}
             CommandGroup(replacing: .textEditing) {
                 Button("Find in Payloads") {
                     NotificationCenter.default.post(name: .perchFocusSearch, object: nil)

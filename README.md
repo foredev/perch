@@ -12,8 +12,8 @@ reconnects on its own after a broker restart or network change, absorbs
 messages into a bounded ring buffer and topic tree with per-topic counts and
 rates, and shows them in a filterable stream with a JSON-first payload inspector and a
 browsable topic tree with per-node counts, rates and retained values. It also
-publishes: text, JSON, hex, base64 or a file, with MQTT 5 properties and named
-saved messages, and charts a topic's numeric values over time. See
+publishes: text, JSON, hex, base64 or a file, with MQTT 5 properties, placeholders,
+saved commands and paired replies, and charts a topic's numeric values over time. See
 [`docs/plans/2026-09-09-perch-design.md`](docs/plans/2026-09-09-perch-design.md)
 for the full design and
 [`docs/plans/2026-09-09-perch-milestone-1.md`](docs/plans/2026-09-09-perch-milestone-1.md)
@@ -204,7 +204,8 @@ and their ancestors, so a match keeps its context, and reveals matches inside
 collapsed branches.
 
 Right-click a node to copy its topic, narrow the stream to that topic or subtree,
-or clear a retained value. Clearing publishes a zero-byte retained message — the
+publish to it, send a command that fits it (see [Commands](#commands)), or clear a
+retained value. Clearing publishes a zero-byte retained message — the
 only way MQTT offers — so it is confirmed first and stated plainly: it stops every
 future subscriber receiving the old value, not just this window.
 
@@ -229,7 +230,14 @@ frame. Long series are thinned to a point limit, keeping the first and last poin
 
 ## Publishing
 
-The Publish tab composes a message as text, JSON, hex, base64 or a file. Hex accepts
+Click **Publish** in the toolbar, or press `⇧⌘P`, to open the publish panel beside the
+stream. Its header is the broker it sends to (state dot, name, host and port) and the
+button reads **Publish to *broker***, so there is no doubt where a message goes. Each
+broker keeps its own draft: switching brokers in the sidebar swaps the draft too, so a
+half-written message never moves to another broker. Drafts are not saved across
+launches; whether the panel is open is.
+
+The panel composes a message as text, JSON, hex, base64 or a file. Hex accepts
 spaces, colons and `0x` prefixes; JSON must parse before it can be sent but is sent
 exactly as typed, since publishing something other than what is on screen would be
 its own kind of bug.
@@ -239,9 +247,49 @@ subscriptions, and brokers drop the connection over it. Retained sends confirm
 first and say what they mean: the broker keeps the message and hands it to every
 future subscriber. An empty retained payload is called out as clearing the value.
 
-MQTT 5 properties (content type, response topic, user properties) are sent on a
-version 5 connection and dropped silently on 3.1.1, so the same saved message works
-against either. Saved messages live on the profile in `profiles.json`.
+MQTT 5 properties (content type, user properties) are sent on a version 5 connection
+and dropped silently on 3.1.1, so the same command works against either.
+
+Right-click a message in the stream to **Resend** it as received (same topic, payload
+and QoS, never retained), or **Edit and Resend…** to load it into the panel first.
+
+### Placeholders
+
+The topic, a text or JSON payload, and the response topic may contain placeholders
+such as `devices/{device}/cmd`. A name is letters, digits, `_` and `-`, so JSON like
+`{"a":1}` is never mistaken for one. When a draft has placeholders, the panel shows a
+field for each and the topic it will actually send to. Selecting a topic in the tree
+fills them in when the template fits it: `devices/{device}/cmd` takes `device` from
+`devices/unit-7`, and from a sibling such as `devices/unit-7/state`. A message with a
+placeholder still empty cannot be sent, and JSON is checked once the values are in.
+A payload that has to contain a literal `{name}` can still be sent: give `name` the
+value `{name}`.
+
+### Commands
+
+Name a message and click **Save** to keep it as a command on this broker; load one
+by clicking it, change it and click **Update**. Hover a command and click its send
+button to publish it at once, taking placeholder values from the selected topic; if
+they cannot all be filled, it is loaded instead so you can type them. Right-click a
+node in the tree for **Send**, which lists the commands that fit that topic, and
+**Publish to This Topic…**. Commands live on the profile in `profiles.json`, in the
+same `savedPublishes` field saved messages always used, so existing files load as
+they are.
+
+### Replies
+
+After a send, the panel says where and when it went. **Show Replies** narrows the
+stream to the topic's siblings (`devices/unit-7/cmd` shows `devices/unit-7/#`), which
+is where most devices answer.
+
+On MQTT 5, open **Expect a reply** and give a response topic for real
+request/response. Perch tags the request with random correlation data (unless the
+message already has some), subscribes to the response topic for the session without
+adding it to the profile, and pairs each reply with its request: the panel lists them
+as *Reply after 120 ms on …* with a preview. The last 50 sends per broker are kept,
+each with its 20 most recent replies, in memory only. A response topic stays
+subscribed while a send in that log waits on it, and is unsubscribed once none does.
+On a 3.1.1 broker the response topic is not sent, so it asks for no values.
 
 ## Reading payloads
 
@@ -343,14 +391,16 @@ Downgrading means restoring a copy of `profiles.json`.
 | `⌘K` | Connect or disconnect the selected broker |
 | `⌘L` | Add a subscription |
 | `⇧⌘R` | Resubscribe |
-| `Space` | Pause or resume the stream |
+| `⇧⌘P` | Show/hide the publish panel |
+| `Space` | Pause or resume the stream (while the stream or the topic tree has focus) |
 | `⌘F` | Search payloads |
-| `⌘⌫` | Clear received messages |
-| `⌘↩` | Publish the composed message |
+| `⇧⌘⌫` | Clear received messages |
+| `⌘↩` | Publish the composed message to the broker named on the button |
 
 Either pane collapses to a 28 pt rail with a chevron to reopen it. Dragging a
 divider past half a pane's minimum width snaps it shut. The sidebar width, the topic tree
-width and the height of the payload pane are remembered across launches.
+width, the height of the payload pane and whether the publish panel is open are
+remembered across launches.
 
 ## Copying messages
 

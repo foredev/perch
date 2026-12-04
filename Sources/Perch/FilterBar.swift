@@ -56,7 +56,7 @@ struct FilterBar: View {
                 } label: {
                     Image(systemName: "trash")
                 }
-                .help("Clear received messages (⌘⌫)")
+                .help("Clear received messages (⇧⌘⌫)")
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)

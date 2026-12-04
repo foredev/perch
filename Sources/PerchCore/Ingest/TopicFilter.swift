@@ -16,6 +16,16 @@ public struct TopicFilter: Sendable, Equatable {
             : pattern.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
     }
 
+    /// A filter for a topic and everything beside it: the parent level plus `/#`.
+    ///
+    /// Many devices answer a command on a sibling topic (`devices/unit-7/cmd` answered
+    /// on `devices/unit-7/ack`), so this is what Show Replies filters to. A single-level
+    /// topic has no parent worth widening to, so it stays as it is.
+    public static func siblings(of topic: String) -> String {
+        guard let slash = topic.lastIndex(of: "/") else { return topic }
+        return topic[..<slash] + "/#"
+    }
+
     public var isWildcard: Bool {
         levels.contains("#") || levels.contains("+")
     }

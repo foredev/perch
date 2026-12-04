@@ -2,9 +2,10 @@ import PerchCore
 import SwiftUI
 
 /// Which view fills the main pane. Outside MessagePane so RootView and the topic tree can
-/// drive it.
+/// drive it. Publishing is not a tab: it sits beside the stream, so a sent message's
+/// replies can be watched while composing the next one.
 enum MainTab: String, CaseIterable, Identifiable {
-    case messages, history, events, publish
+    case messages, history, events
 
     var id: String { rawValue }
 
@@ -13,13 +14,12 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .messages: "Messages"
         case .history: "History"
         case .events: "Events"
-        case .publish: "Publish"
         }
     }
 }
 
 /// The main pane: filter bar, message stream, and the selected message's payload —
-/// or the event log, or the publish panel.
+/// or a topic's history, or the event log.
 ///
 /// Rows are rebuilt when the model's coalesced figures change, once per frame at most,
 /// never per message.
@@ -87,8 +87,6 @@ struct MessagePane: View {
                 }
             case .events:
                 EventLogView(model: model, profileID: profileID)
-            case .publish:
-                PublishPanel(model: model, profileID: profileID)
             case .messages:
                 messages(rows: rows)
             }
@@ -164,7 +162,7 @@ struct MessagePane: View {
                 }
             }
             .pickerStyle(.segmented)
-            .frame(width: 330)
+            .frame(width: 250)
 
             if let dropped = model.statistics(for: profileID)?.droppedCount, dropped > 0 {
                 Label("\(dropped) messages dropped — history is bounded", systemImage: "exclamationmark.triangle")
