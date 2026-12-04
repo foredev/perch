@@ -13,7 +13,7 @@
 	<key>CFBundleIconName</key>
 	<string>Perch</string>
 	<key>CFBundleIdentifier</key>
-	<string>dev.fore.Perch</string>
+	<string>dev.fore.perch</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

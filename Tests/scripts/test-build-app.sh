@@ -22,7 +22,7 @@ printf 'Checking bundle:\n'
 check "executable exists"            "[ -x '$APP/Contents/MacOS/Perch' ]"
 check "executable is arm64"          "lipo -archs '$APP/Contents/MacOS/Perch' | grep arm64"
 check "Info.plist is valid"          "plutil -lint '$APP/Contents/Info.plist'"
-check "bundle id is dev.fore.Perch"  "[ \"\$(plutil -extract CFBundleIdentifier raw '$APP/Contents/Info.plist')\" = 'dev.fore.Perch' ]"
+check "bundle id is dev.fore.perch"  "[ \"\$(plutil -extract CFBundleIdentifier raw '$APP/Contents/Info.plist')\" = 'dev.fore.perch' ]"
 check "minimum system is 15.0"       "[ \"\$(plutil -extract LSMinimumSystemVersion raw '$APP/Contents/Info.plist')\" = '15.0' ]"
 check "code signature verifies"      "codesign --verify --deep --strict '$APP'"
 check "hardened runtime enabled"     "codesign -d --verbose=4 '$APP' 2>&1 | grep 'flags=.*runtime'"
