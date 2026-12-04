@@ -21,4 +21,38 @@ public enum ConnectionState: Sendable, Equatable {
         case .disconnected, .connected, .failed: false
         }
     }
+
+    /// What the connect button does from here.
+    ///
+    /// Busy states stop rather than connect. Treating them as "not connected" meant the
+    /// button restarted a broker stuck retrying, so there was no way to make it stop.
+    public var connectAction: ConnectAction {
+        switch self {
+        case .connected: .disconnect
+        case .connecting, .reconnecting: .stopConnecting
+        case .disconnected, .failed: .connect
+        }
+    }
+}
+
+public enum ConnectAction: Sendable, Equatable {
+    case connect
+    case disconnect
+    case stopConnecting
+
+    public var title: String {
+        switch self {
+        case .connect: "Connect"
+        case .disconnect: "Disconnect"
+        case .stopConnecting: "Stop Connecting"
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .connect: "play.circle"
+        case .disconnect: "stop.circle"
+        case .stopConnecting: "xmark.circle"
+        }
+    }
 }

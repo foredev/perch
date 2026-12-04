@@ -18,7 +18,7 @@ struct PerchApp: App {
 
     private var connectLabel: String {
         guard let id = model.selectedProfileID else { return "Connect" }
-        return model.state(for: id).isConnected ? "Disconnect" : "Connect"
+        return model.state(for: id).connectAction.title
     }
 
     var body: some Scene {

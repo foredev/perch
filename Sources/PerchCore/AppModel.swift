@@ -81,7 +81,9 @@ public final class AppModel {
         try profileStore.save(library)
 
         if let connection = connections[profile.id] {
-            Task { await connection.update(profile: profile) }
+            // A broker retrying with a wrong password must pick up the corrected one.
+            let passwordChanged = password != nil
+            Task { await connection.update(profile: profile, passwordChanged: passwordChanged) }
         }
     }
 
@@ -234,10 +236,9 @@ public final class AppModel {
     /// itself after every successful connect, including reconnects. Asking again would
     /// double every entry in the event log and misrepresent what happened.
     public func toggleConnection(_ id: UUID) async {
-        if state(for: id).isConnected {
-            await disconnect(id)
-        } else {
-            await connect(id)
+        switch state(for: id).connectAction {
+        case .connect: await connect(id)
+        case .disconnect, .stopConnecting: await disconnect(id)
         }
     }
 

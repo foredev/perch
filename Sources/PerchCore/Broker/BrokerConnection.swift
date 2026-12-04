@@ -103,9 +103,11 @@ public actor BrokerConnection {
         autoReconnect = enabled
     }
 
-    public func update(profile: BrokerProfile) {
+    /// `passwordChanged` is true when the user saved a password, which may be the fix for
+    /// the very failure this connection is retrying.
+    public func update(profile: BrokerProfile, passwordChanged: Bool = false) {
         // A changed account or profile must not reuse the old password.
-        if profile.username != self.profile.username || profile.id != self.profile.id {
+        if passwordChanged || profile.username != self.profile.username || profile.id != self.profile.id {
             cachedPassword = nil
         }
         self.profile = profile
@@ -174,6 +176,9 @@ public actor BrokerConnection {
 
     public func disconnect() async {
         isDisconnecting = true
+        // An attempt still in flight may yet succeed; it must find itself stale and shut
+        // its client down rather than mark the connection connected after a stop.
+        clientGeneration += 1
         reconnectTask?.cancel()
         reconnectTask = nil
         attempt = 0
