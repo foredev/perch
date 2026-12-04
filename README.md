@@ -154,7 +154,7 @@ Select a broker, then type a topic filter into the **Add filter** field at the b
 the Subscriptions list and press Return. It subscribes immediately if connected, and is
 saved to the profile so it is re-applied on every future connect and reconnect.
 
-Filters are validated as you add them — `fore/#/status` is refused with the reason,
+Filters are validated as you add them — `sensors/#/status` is refused with the reason,
 because `#` only means anything as the last level and most brokers close the connection
 over it rather than explaining.
 

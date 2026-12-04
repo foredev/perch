@@ -41,7 +41,7 @@ struct PublishPanel: View {
     private var composer: some View {
         Form {
             Section {
-                TextField("Topic", text: $draft.topic, prompt: Text("fore/cmd/unit-7"))
+                TextField("Topic", text: $draft.topic, prompt: Text("devices/unit-7/cmd"))
                     .font(.system(.body, design: .monospaced))
 
                 Picker("QoS", selection: $draft.qos) {

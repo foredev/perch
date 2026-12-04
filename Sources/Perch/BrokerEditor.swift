@@ -25,7 +25,7 @@ struct BrokerEditor: View {
         VStack(alignment: .leading, spacing: 0) {
             Form {
                 Section("Broker") {
-                    TextField("Name", text: $profile.name, prompt: Text("Fore prod"))
+                    TextField("Name", text: $profile.name, prompt: Text("Production broker"))
                     Picker("Transport", selection: $profile.transport) {
                         ForEach(Transport.allCases, id: \.self) { transport in
                             Text(transport.scheme).tag(transport)

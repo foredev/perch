@@ -2,7 +2,7 @@ import Foundation
 
 /// What the stream is currently showing. Predicates combine with AND.
 public struct MessageFilter: Sendable, Equatable {
-    /// MQTT-style topic filter, e.g. `fore/+/status`.
+    /// MQTT-style topic filter, e.g. `sensors/+/status`.
     public var topicFilter: String = ""
     /// Free text, matched against the topic and the payload.
     public var searchText: String = ""

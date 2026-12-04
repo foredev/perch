@@ -5,7 +5,7 @@ public struct TopicOutlineRow: Sendable, Identifiable, Equatable {
     public var id: String { path }
     /// This level's name, e.g. `unit-7`.
     public let name: String
-    /// Full topic path, e.g. `fore/tele/unit-7`.
+    /// Full topic path, e.g. `sensors/unit-7/temperature`.
     public let path: String
     /// Indentation level.
     public let depth: Int

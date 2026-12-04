@@ -58,6 +58,27 @@ final class CountingSecrets: SecretStore, @unchecked Sendable {
         #expect(secrets.readCount == 2)
     }
 
+    @Test func savingANewPasswordForgetsTheCachedOne() async throws {
+        let secrets = CountingSecrets()
+        let profile = profile()
+        let connection = BrokerConnection(profile: profile, secrets: secrets)
+
+        await connection.connect()
+        // Same username, corrected password: the usual fix for a broker stuck retrying.
+        await connection.update(profile: profile, passwordChanged: true)
+        await connection.connect()
+
+        #expect(secrets.readCount == 2)
+    }
+
+    @Test func connectActionStopsAnAttemptInsteadOfRestartingIt() {
+        #expect(ConnectionState.disconnected.connectAction == .connect)
+        #expect(ConnectionState.failed(reason: "refused").connectAction == .connect)
+        #expect(ConnectionState.connected(sessionPresent: false).connectAction == .disconnect)
+        #expect(ConnectionState.connecting.connectAction == .stopConnecting)
+        #expect(ConnectionState.reconnecting(attempt: 3, delay: 4).connectAction == .stopConnecting)
+    }
+
     @Test func aProfileWithoutAUsernameNeverReadsTheKeychain() async throws {
         let secrets = CountingSecrets()
         let anonymous = BrokerProfile(name: "anon", host: "127.0.0.1", port: 1, connectTimeout: 0.2)

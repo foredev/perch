@@ -114,17 +114,26 @@ struct ConnectButton: View {
 
     var body: some View {
         let id = model.selectedProfileID
-        let state = id.map { model.state(for: $0) } ?? .disconnected
+        let action = (id.map { model.state(for: $0) } ?? .disconnected).connectAction
 
         Button {
             guard let id else { return }
             Task { await model.toggleConnection(id) }
         } label: {
-            Label(state.isConnected ? "Disconnect" : "Connect",
-                  systemImage: state.isConnected ? "stop.circle" : "play.circle")
+            Label(action.title, systemImage: action.systemImage)
         }
-        .disabled(id == nil || state.isBusy)
-        .help(state.isConnected ? "Disconnect from the selected broker (⌘K)" : "Connect to the selected broker (⌘K)")
+        // Not disabled while busy: that is exactly when a broker that keeps retrying
+        // needs stopping.
+        .disabled(id == nil)
+        .help(help(for: action))
+    }
+
+    private func help(for action: ConnectAction) -> String {
+        switch action {
+        case .connect: "Connect to the selected broker (⌘K)"
+        case .disconnect: "Disconnect from the selected broker (⌘K)"
+        case .stopConnecting: "Stop trying to connect to the selected broker (⌘K)"
+        }
     }
 }
 

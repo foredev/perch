@@ -86,7 +86,7 @@ struct FilterBar: View {
             ClearButton(text: $filter.topicFilter)
         }
         .filterFieldChrome(maxWidth: 220)
-        .help("Show only topics matching this filter, e.g. fore/+/status")
+        .help("Show only topics matching this filter, e.g. sensors/+/status")
     }
 
     private var searchField: some View {

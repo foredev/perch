@@ -81,6 +81,23 @@ private struct StubNetworkMonitor: NetworkPathMonitoring {
         #expect(model.connectionCount == 1)
     }
 
+    @Test func toggleStopsABrokerThatKeepsRetrying() async throws {
+        let profile = BrokerProfile(name: "dead", host: "127.0.0.1", port: 1, connectTimeout: 0.2)
+        try model.save(profile, password: nil)
+        await model.toggleConnection(profile.id)
+        #expect(model.state(for: profile.id).connectAction == .stopConnecting)
+
+        // Pressing the button again used to restart the attempt, so the broker could
+        // never be stopped to fix its details.
+        await model.toggleConnection(profile.id)
+
+        #expect(model.state(for: profile.id) == .disconnected)
+        try await Task.sleep(for: .milliseconds(500))
+        let attempts = model.events(for: profile.id).filter { $0.kind == .connecting }.count
+        #expect(attempts == 1, "kept retrying after being stopped: \(attempts) attempts")
+        #expect(model.state(for: profile.id) == .disconnected)
+    }
+
     @Test func savingAPasswordPutsItInTheSecretStoreNotTheProfile() throws {
         let profile = BrokerProfile(name: "auth", host: "localhost", username: "admin")
 

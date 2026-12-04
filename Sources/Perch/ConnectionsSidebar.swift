@@ -143,7 +143,7 @@ struct ConnectionsSidebar: View {
     @ViewBuilder
     private func brokerMenu(_ profile: BrokerProfile) -> some View {
         Button("Edit…") { editing = .existing(profile) }
-        Button(model.state(for: profile.id).isConnected ? "Disconnect" : "Connect") {
+        Button(model.state(for: profile.id).connectAction.title) {
             Task { await model.toggleConnection(profile.id) }
         }
         // Dragging is the quick way; this is the one that works from the keyboard and for
@@ -388,13 +388,14 @@ struct BrokerRow: View {
             }
             Spacer(minLength: 4)
             if isHovering || state.isBusy {
+                let action = state.connectAction
                 Button {
                     Task { await model.toggleConnection(profile.id) }
                 } label: {
-                    Image(systemName: state.isConnected ? "stop.circle" : "play.circle")
+                    Image(systemName: action.systemImage)
                 }
                 .buttonStyle(.plain)
-                .help(state.isConnected ? "Disconnect" : "Connect")
+                .help(action.title)
             }
         }
         .onHover { isHovering = $0 }
@@ -525,7 +526,7 @@ struct SubscriptionField: View {
                 Image(systemName: "plus")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                TextField("Add filter, e.g. fore/tele/#", text: $filter)
+                TextField("Add filter, e.g. sensors/#", text: $filter)
                     .textFieldStyle(.plain)
                     .font(.system(.callout, design: .monospaced))
                     .focused($focused)
