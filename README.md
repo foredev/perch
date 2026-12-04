@@ -58,6 +58,9 @@ make check         # both test suites
 open dist/Perch.app
 ```
 
+Maintainers build the Mac App Store package with `make release`. See
+[docs/app-store/releasing.md](docs/app-store/releasing.md).
+
 `make bundle-test` launches a copy of the bundle under the bundle ID
 `dev.fore.perch.bundletest`, without its `container-migration.plist`, so it never moves
 your brokers into the sandbox container. Opening `dist/Perch.app` yourself does: see

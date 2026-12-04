@@ -6,3 +6,7 @@
 Perch.app/
 dist/
 Package.resolved.local
+# Signing material: never commit
+*.provisionprofile
+*.p8
+private_keys/
