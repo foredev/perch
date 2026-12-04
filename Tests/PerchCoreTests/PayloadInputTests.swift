@@ -115,6 +115,25 @@ import Testing
         }
     }
 
+    // Root reads a file whatever its mode, so this test means nothing there.
+    @Test(.enabled(if: getuid() != 0, "chmod 000 does not stop root from reading"))
+    func aFileWithoutReadPermissionAsksForChoose() throws {
+        // A file with no read permission fails the way a typed path does in the sandbox,
+        // and the fix in both cases is to pick the file with Choose….
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PerchPayload-\(UUID().uuidString).bin")
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+
+        let input = PayloadInput(format: .file, text: url.path)
+
+        #expect(throws: PayloadInputError.needsPermission(path: url.path)) {
+            try input.bytes()
+        }
+        #expect(input.validationError == "Perch needs permission to read \(url.lastPathComponent). Use Choose… to pick the file.")
+    }
+
     @Test func oversizedPayloadIsRejectedWithItsSize() {
         let input = PayloadInput(format: .text, text: String(repeating: "x", count: 70 << 20))
 

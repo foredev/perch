@@ -3,9 +3,17 @@ import MQTTNIO
 import NIOCore
 import NIOSSL
 
-public enum ClientConfigurationError: Error, LocalizedError, Sendable {
+public enum ClientConfigurationError: Error, LocalizedError, Sendable, Equatable {
+    /// The file exists but is not usable: an I/O error while reading it.
     case unreadableCertificate(path: String, underlying: String)
     case unreadableKey(path: String, underlying: String)
+    /// The file was read but does not hold what it should.
+    case invalidCertificate(path: String, underlying: String)
+    case invalidKey(path: String, underlying: String)
+    /// The sandbox refused the read: there is no bookmark, or it no longer resolves.
+    /// Kept apart from the other cases because the fix is different: choose the file again.
+    case needsPermission(path: String)
+    case missingFile(path: String)
     case certificateWithoutKey(certificatePath: String)
     case keyWithoutCertificate(keyPath: String)
 
@@ -15,6 +23,14 @@ public enum ClientConfigurationError: Error, LocalizedError, Sendable {
             "Could not read certificate at \(path): \(underlying)"
         case let .unreadableKey(path, underlying):
             "Could not read private key at \(path): \(underlying)"
+        case let .invalidCertificate(path, underlying):
+            "\(path) is not a valid PEM certificate: \(underlying)"
+        case let .invalidKey(path, underlying):
+            "\(path) is not a valid PEM private key: \(underlying)"
+        case let .needsPermission(path):
+            "Perch needs permission to read \(FileReference(path: path).displayName). Edit the broker and choose the file again."
+        case let .missingFile(path):
+            "No file at \(path). Edit the broker and choose the file again."
         case let .certificateWithoutKey(path):
             "Client certificate \(path) has no private key configured; mutual TLS needs both"
         case let .keyWithoutCertificate(path):
@@ -59,7 +75,8 @@ public enum ClientConfiguration {
 
     public static func make(
         for profile: BrokerProfile,
-        secrets: any SecretStore
+        secrets: any SecretStore,
+        files: any FileReading = SecurityScopedFileReader()
     ) throws -> MQTTClient.Configuration {
         // Only look for a password when there is a username to pair it with. An
         // unnecessary read costs a Keychain prompt, and with an ad-hoc signature that
@@ -67,16 +84,17 @@ public enum ClientConfiguration {
         let password = profile.username == nil
             ? nil
             : try secrets.secret(for: SecretKey(profileID: profile.id, kind: .password))
-        return try make(for: profile, password: password)
+        return try make(for: profile, password: password, files: files)
     }
 
     /// Builds the configuration from an already-resolved password, so a caller that
     /// reconnects repeatedly can read the Keychain once rather than once per attempt.
     public static func make(
         for profile: BrokerProfile,
-        password: String?
+        password: String?,
+        files: any FileReading = SecurityScopedFileReader()
     ) throws -> MQTTClient.Configuration {
-        var tls = try profile.tls.map { try tlsConfiguration(from: $0) }
+        var tls = try profile.tls.map { try tlsConfiguration(from: $0, files: files) }
 
         // An encrypted connection to an IP address needs both halves of the workaround:
         // a placeholder SNI, and hostname verification off since the placeholder will not
@@ -104,37 +122,37 @@ public enum ClientConfiguration {
         )
     }
 
-    /// Builds NIOSSL TLS material from a profile's paths.
+    /// Builds NIOSSL TLS material from a profile's files.
+    ///
+    /// Files are read through `files` rather than by path so the sandbox's security-scoped
+    /// bookmarks are honoured, and so tests can stand in for the sandbox.
     ///
     /// Half-configured mutual TLS is rejected here rather than at handshake time, where it
     /// surfaces as an opaque protocol error that is hard to trace back to a missing file.
-    public static func tlsConfiguration(from config: TLSConfig) throws -> TLSConfiguration {
+    public static func tlsConfiguration(
+        from config: TLSConfig,
+        files: any FileReading = SecurityScopedFileReader()
+    ) throws -> TLSConfiguration {
         var tls = TLSConfiguration.makeClientConfiguration()
 
-        if let caPath = config.caCertificatePath {
-            do {
-                tls.trustRoots = .certificates(try NIOSSLCertificate.fromPEMFile(caPath))
-            } catch {
-                throw ClientConfigurationError.unreadableCertificate(path: caPath, underlying: "\(error)")
-            }
+        if let ca = config[.caCertificate] {
+            tls.trustRoots = .certificates(try certificates(from: ca, kind: .caCertificate, files: files))
         }
 
-        switch (config.clientCertificatePath, config.clientKeyPath) {
-        case let (certificatePath?, keyPath?):
+        switch (config[.clientCertificate], config[.clientKey]) {
+        case let (certificate?, key?):
+            tls.certificateChain = try certificates(from: certificate, kind: .clientCertificate, files: files)
+                .map { .certificate($0) }
+            let bytes = try read(key, kind: .clientKey, files: files)
             do {
-                tls.certificateChain = try NIOSSLCertificate.fromPEMFile(certificatePath).map { .certificate($0) }
+                tls.privateKey = .privateKey(try NIOSSLPrivateKey(bytes: Array(bytes), format: .pem))
             } catch {
-                throw ClientConfigurationError.unreadableCertificate(path: certificatePath, underlying: "\(error)")
+                throw ClientConfigurationError.invalidKey(path: key.path, underlying: "\(error)")
             }
-            do {
-                tls.privateKey = .privateKey(try NIOSSLPrivateKey(file: keyPath, format: .pem))
-            } catch {
-                throw ClientConfigurationError.unreadableKey(path: keyPath, underlying: "\(error)")
-            }
-        case let (certificatePath?, nil):
-            throw ClientConfigurationError.certificateWithoutKey(certificatePath: certificatePath)
-        case let (nil, keyPath?):
-            throw ClientConfigurationError.keyWithoutCertificate(keyPath: keyPath)
+        case let (certificate?, nil):
+            throw ClientConfigurationError.certificateWithoutKey(certificatePath: certificate.path)
+        case let (nil, key?):
+            throw ClientConfigurationError.keyWithoutCertificate(keyPath: key.path)
         case (nil, nil):
             break
         }
@@ -144,5 +162,40 @@ public enum ClientConfiguration {
         }
 
         return tls
+    }
+
+    private static func certificates(
+        from reference: FileReference,
+        kind: TLSFile,
+        files: any FileReading
+    ) throws -> [NIOSSLCertificate] {
+        let bytes = try read(reference, kind: kind, files: files)
+        do {
+            return try NIOSSLCertificate.fromPEMBytes(Array(bytes))
+        } catch {
+            throw ClientConfigurationError.invalidCertificate(path: reference.path, underlying: "\(error)")
+        }
+    }
+
+    /// Reads one file, translating access failures into errors that say what to do.
+    private static func read(
+        _ reference: FileReference,
+        kind: TLSFile,
+        files: any FileReading
+    ) throws -> Data {
+        do {
+            return try files.contents(of: reference)
+        } catch {
+            switch FileAccessError.classify(error, path: reference.path) {
+            case .permissionDenied:
+                throw ClientConfigurationError.needsPermission(path: reference.path)
+            case .notFound:
+                throw ClientConfigurationError.missingFile(path: reference.path)
+            case let .unreadable(_, reason):
+                throw kind == .clientKey
+                    ? ClientConfigurationError.unreadableKey(path: reference.path, underlying: reason)
+                    : ClientConfigurationError.unreadableCertificate(path: reference.path, underlying: reason)
+            }
+        }
     }
 }

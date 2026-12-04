@@ -53,15 +53,22 @@ make bench         # throughput guards, release build, prints the figures
 make run           # run from the terminal, unbundled
 make app           # build dist/Perch.app (ad-hoc signed)
 make icon          # regenerate the app icon
-make bundle-test   # build the bundle and verify it launches
+make bundle-test   # build the bundle and verify a test copy of it launches
 make check         # both test suites
 open dist/Perch.app
 ```
 
+`make bundle-test` launches a copy of the bundle under the bundle ID
+`dev.fore.perch.bundletest`, without its `container-migration.plist`, so it never moves
+your brokers into the sandbox container. Opening `dist/Perch.app` yourself does: see
+[Where your data lives](#where-your-data-lives) before the first launch, because after
+it `make run` starts with no brokers.
+
 The bundle is ad-hoc signed, which is enough for your own machines. Distributing
 it to others would mean signing with a Developer ID identity and notarizing —
 change the `--sign -` in `scripts/build-app.sh` and add an `xcrun notarytool`
-step.
+step. The bundle is sandboxed (`Resources/Perch.entitlements`), which is also what the
+Mac App Store requires.
 
 ## Layout
 
@@ -94,6 +101,16 @@ MQTT 3.1.1 and MQTT 5 both work on every transport.
 For TLS, point the profile at your CA certificate; for mutual TLS add the client
 certificate and its unencrypted PEM key. "Allow untrusted certificates" exists for
 self-signed brokers and says plainly what it costs.
+
+Perch is sandboxed, so it can only read a certificate or key file you have chosen
+with **Choose…** in the broker editor. Choosing it stores a security-scoped bookmark
+next to the path, which is what lets Perch read the file again after a relaunch. A path
+with no bookmark, which is what brokers saved before the sandbox have, cannot be read
+in the sandbox: the editor marks such a file to be chosen again, and connecting says
+"Perch needs permission to read ca.pem. Edit the broker and choose the file again."
+instead of failing with something vaguer. So after upgrading, each certificate and key
+file needs to be chosen once. Builds that are not sandboxed, such as `make run`, fall
+back to reading the path directly.
 
 **Connecting by IP address:** RFC 6066 forbids IP literals in TLS SNI, so Perch sends
 a placeholder and skips *hostname* verification for IP hosts while still validating
@@ -268,6 +285,8 @@ Deliberate, and worth knowing before you rely on Perch:
   recent 50 000 messages, not the whole ring. Both say when they stopped early
   instead of implying they searched everything.
 - **No Protobuf, CBOR or MessagePack decoding.** JSON, text and hex only.
+- **Sandboxed.** Perch can read only files you chose with **Choose…**: certificates,
+  keys and a file to publish. A typed path fails with a message saying so.
 - **Ad-hoc signed by default.** Fine on your own machines, but it makes macOS
   re-ask for Keychain access after each rebuild; see above. Distributing it means
   signing with a Developer ID and notarizing.
@@ -279,12 +298,22 @@ Deliberate, and worth knowing before you rely on Perch:
 
 | What | Where |
 |---|---|
-| Broker profiles | `~/Library/Application Support/Perch/profiles.json` |
+| Broker profiles | `~/Library/Containers/dev.fore.perch/Data/Library/Application Support/Perch/profiles.json` |
 | Passwords, key passphrases | macOS Keychain, service `dev.fore.Perch` |
 | Window layout | `UserDefaults` under `dev.fore.perch`, key `layout.v1` |
 
+Perch is sandboxed, so the paths above are inside its container. (An unbundled
+`make run` is not sandboxed and still uses `~/Library/Application Support/Perch`.) The
+bundle carries a `container-migration.plist`, so the first sandboxed launch moves an
+existing `~/Library/Application Support/Perch` into the container and every broker comes
+along. Passwords stay in the Keychain under the service `dev.fore.Perch` — the capital P
+is deliberate and predates the bundle ID — and the move does not touch them. Back up
+`profiles.json` first if you want a way back: the old build looks in the old folder.
+
 `profiles.json` is pretty-printed, key-sorted and **contains no secrets**, so it
-is safe to read, diff and share. A test enforces this by writing a profile with a
+is safe to read, diff and share. (Certificate files are recorded as a path plus a
+security-scoped bookmark, which is an opaque blob that only works for this app on this
+Mac, so it is not a secret and not portable.) A test enforces this by writing a profile with a
 stored password and grepping the resulting file for it.
 
 Folders changed the file's top level from a bare array of profiles to

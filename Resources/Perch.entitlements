@@ -3,15 +3,29 @@
 <plist version="1.0">
 <dict>
 	<!--
-	  Perch is not sandboxed: it reads user-chosen certificate and key files from
-	  arbitrary paths and connects to arbitrary hosts.
+	  Perch is sandboxed, as the Mac App Store requires. Each entitlement is here for a reason:
+
+	  - app-sandbox: the sandbox itself. Everything below is an exception to it.
+	  - network.client: Perch connects out to arbitrary brokers over TCP, TLS and WebSocket.
+	  - files.user-selected.read-only: lets Perch read a file the user picked in an open
+	    panel (a CA certificate, a client certificate or key, a file to publish). Read-only
+	    because Perch never writes to those files.
+	  - files.bookmarks.app-scope: lets Perch keep a security-scoped bookmark for each
+	    certificate file in profiles.json, so the access granted by the open panel survives
+	    a relaunch instead of lasting one session.
 
 	  Deliberately absent: keychain-access-groups. It is a restricted entitlement
 	  requiring a team-prefixed group and a provisioning profile, so an ad-hoc
 	  signed build carrying it is refused by launchd ("Launchd job spawn failed").
-	  An unsandboxed app reaches the default login keychain without it.
+	  A sandboxed app still reaches its own default keychain items without it.
 	-->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
 	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
+	<key>com.apple.security.files.bookmarks.app-scope</key>
 	<true/>
 </dict>
 </plist>

@@ -19,7 +19,7 @@ app: ## Build dist/Perch.app, ad-hoc signed
 bench: ## Run the throughput guards in release and print the figures
 	swift test -c release --filter ThroughputTests 2>&1 | grep -E 'ingest:|bounded:|explosion:|concurrent:|with drain:'
 
-bundle-test: ## Build the .app and verify the bundle launches
+bundle-test: ## Build the .app and verify a test copy launches (leaves your data alone)
 	./Tests/scripts/test-build-app.sh
 
 check: test bundle-test ## Everything: unit tests plus bundle verification

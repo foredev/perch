@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  On the first sandboxed launch macOS moves these paths into the app's container, so an
+	  existing installation keeps its broker profiles. Without this, the sandbox would look
+	  in an empty container Application Support and Perch would open with no brokers.
+	-->
+	<key>Move</key>
+	<array>
+		<string>${ApplicationSupport}/Perch</string>
+	</array>
+</dict>
+</plist>
