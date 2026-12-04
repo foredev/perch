@@ -1,5 +1,11 @@
 #!/bin/bash
-# Renders the icon at every size macOS asks for and packs it into Resources/Perch.icns.
+# Renders the icon at every size macOS asks for and packs it into Resources/Perch.icns,
+# then stamps a "DEV" badge on every size for Resources/PerchDev.icns, the icon of the
+# Perch Dev build (PERCH_VARIANT=dev in build-app.sh).
+#
+#   build-icns.sh             render both icons
+#   build-icns.sh --dev-only  only redo PerchDev.icns, badging the existing Perch.icns
+#                             without rendering it again
 #
 # Two sources, because both are worth keeping:
 #   PERCH_ICON=faceted (default)  the supplied artwork in Resources/icon-source
@@ -16,6 +22,33 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+case "${1:-}" in
+    "") DEV_ONLY=false ;;
+    --dev-only) DEV_ONLY=true ;;
+    *) printf 'usage: %s [--dev-only]\n' "$0" >&2; exit 2 ;;
+esac
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+# Writes Resources/PerchDev.icns from a Perch iconset: the same PNGs, each badged.
+badge_iconset() {
+    local source="$1" badged="$WORK/PerchDev.iconset" png
+    mkdir -p "$badged"
+    for png in "$source"/*.png; do
+        swift scripts/icon/badge-icon.swift "$png" "$badged/$(basename "$png")" >/dev/null
+    done
+    iconutil --convert icns "$badged" --output Resources/PerchDev.icns
+    printf 'wrote Resources/PerchDev.icns (%s)\n' "$(du -h Resources/PerchDev.icns | cut -f1)"
+}
+
+if $DEV_ONLY; then
+    [ -f Resources/Perch.icns ] || { printf 'no Resources/Perch.icns to badge; run without --dev-only\n' >&2; exit 1; }
+    iconutil --convert iconset Resources/Perch.icns --output "$WORK/Perch.iconset"
+    badge_iconset "$WORK/Perch.iconset"
+    exit 0
+fi
+
 SOURCE="${PERCH_ICON:-faceted}"
 PLATE="${PERCH_ICON_PLATE:-dark}"
 FLIP="${PERCH_ICON_FLIP:-flip}"
@@ -27,7 +60,7 @@ else
 fi
 ARTWORK="Resources/icon-source/perch-faceted.png"
 
-ICONSET="$(mktemp -d)/Perch.iconset"
+ICONSET="$WORK/Perch.iconset"
 mkdir -p "$ICONSET"
 
 render() {
@@ -59,6 +92,7 @@ render 512   512x512
 render 1024  512x512@2x
 
 iconutil --convert icns "$ICONSET" --output Resources/Perch.icns
-rm -rf "$(dirname "$ICONSET")"
 printf 'wrote Resources/Perch.icns from %s (plate %s, %s, %s, margin %s) (%s)\n' \
     "$SOURCE" "$PLATE" "$FLIP" "$HALO" "$MARGIN" "$(du -h Resources/Perch.icns | cut -f1)"
+
+badge_iconset "$ICONSET"

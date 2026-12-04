@@ -85,9 +85,19 @@ a build locally.
 
 ## What the store build adds
 
-The store build is `make app` with three changes (`make app` already compiles the icon
-into `Assets.car`, which the store requires, so building for the store needs Xcode, not
-just the command line tools):
+`make app` builds Perch Dev: bundle ID `dev.fore.perch.dev`, named "Perch Dev", with a
+DEV badge on its icon and no `container-migration.plist`. The store build is the other
+variant, `PERCH_VARIANT=store`, with Perch's real identity: bundle ID `dev.fore.perch`,
+the name "Perch", the plain icon, and `container-migration.plist`, which moves a
+pre-sandbox `~/Library/Application Support/Perch` into the container on first launch.
+`scripts/release.sh` always builds it with `PERCH_VARIANT=store`, refuses to run when
+`PERCH_VARIANT` is set to anything else, and before signing checks that the bundle's
+`CFBundleIdentifier` is `dev.fore.perch`, its `CFBundleName` is `Perch` and it carries
+`container-migration.plist`.
+
+On top of the store variant, the release adds three things (`make app` already compiles
+the icon into `Assets.car`, which the store requires, so building for the store needs
+Xcode, not just the command line tools):
 
 - It is signed with the Apple Distribution certificate instead of ad hoc.
 - It carries the provisioning profile as `Contents/embedded.provisionprofile`.
@@ -98,5 +108,8 @@ just the command line tools):
 The script also strips extended attributes from the bundle before signing. A downloaded
 profile carries `com.apple.quarantine`, which App Store Connect rejects (ITMS-91109).
 
-Saved passwords are kept when someone moves from a local build to the store build, but
-macOS may ask once to allow Perch access to them, because the signer changed.
+Saved passwords are kept when someone moves from an earlier version to the store build,
+but macOS may ask once to allow Perch access to them, because the signer changed. The
+store build reads the Keychain service `dev.fore.Perch`, as every version before it did.
+Perch Dev and `make run` use `dev.fore.Perch.dev` instead, so local builds never touch
+the passwords of an installed App Store Perch.

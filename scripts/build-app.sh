@@ -1,14 +1,44 @@
 #!/bin/bash
 # Builds dist/Perch.app: a release binary wrapped in an ad-hoc signed bundle.
+#
+# PERCH_VARIANT chooses which of Perch's two identities the bundle gets, so the App Store
+# build and a local build can live side by side on one Mac without sharing data,
+# passwords or identity:
+#
+#   dev (default)  "Perch Dev", bundle ID dev.fore.perch.dev, the icon with a DEV badge.
+#                  Its own sandbox container and Keychain service; no container migration.
+#   store          "Perch", bundle ID dev.fore.perch, exactly Resources/Info.plist. Only
+#                  this one carries container-migration.plist. scripts/release.sh builds it.
+#
+# Both are written to dist/Perch.app.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 CONFIGURATION="${CONFIGURATION:-release}"
+VARIANT="${PERCH_VARIANT:-dev}"
 APP="dist/Perch.app"
 CONTENTS="$APP/Contents"
 
-printf 'Building Perch (%s, arm64)...\n' "$CONFIGURATION"
+STORE_BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw Resources/Info.plist)"
+case "$VARIANT" in
+    store)
+        BUNDLE_ID="$STORE_BUNDLE_ID"
+        BUNDLE_NAME="$(plutil -extract CFBundleName raw Resources/Info.plist)"
+        ICON="Resources/Perch.icns"
+        ;;
+    dev)
+        BUNDLE_ID="$STORE_BUNDLE_ID.dev"
+        BUNDLE_NAME="Perch Dev"
+        ICON="Resources/PerchDev.icns"
+        ;;
+    *)
+        printf 'error: PERCH_VARIANT must be dev or store, not %s\n' "$VARIANT" >&2
+        exit 2
+        ;;
+esac
+
+printf 'Building Perch, variant %s: %s (%s), %s, arm64...\n' "$VARIANT" "$BUNDLE_NAME" "$BUNDLE_ID" "$CONFIGURATION"
 swift build -c "$CONFIGURATION" --arch arm64
 
 BINARY="$(swift build -c "$CONFIGURATION" --arch arm64 --show-bin-path)/Perch"
@@ -19,42 +49,28 @@ rm -rf "$APP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 cp "$BINARY" "$CONTENTS/MacOS/Perch"
 cp Resources/Info.plist "$CONTENTS/Info.plist"
+# Resources/Info.plist holds the store values; a dev bundle rewrites only its own copy.
+if [ "$VARIANT" = dev ]; then
+    plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$CONTENTS/Info.plist"
+    plutil -replace CFBundleName -string "$BUNDLE_NAME" "$CONTENTS/Info.plist"
+    plutil -replace CFBundleDisplayName -string "$BUNDLE_NAME" "$CONTENTS/Info.plist"
+fi
 printf 'APPL????' > "$CONTENTS/PkgInfo"
-[ -f Resources/Perch.icns ] && cp Resources/Perch.icns "$CONTENTS/Resources/Perch.icns"
+# Either variant's icon goes in as Perch.icns, so CFBundleIconFile and CFBundleIconName
+# stay "Perch" in both.
+if [ -f "$ICON" ]; then
+    cp "$ICON" "$CONTENTS/Resources/Perch.icns"
+else
+    printf 'warning: no %s; the bundle has no icon (make icon draws it)\n' "$ICON" >&2
+fi
 
 # The App Store also wants the icon in a compiled asset catalog (Assets.car), named by
-# CFBundleIconName. Build one from Perch.icns so the two never drift. actool comes with
+# CFBundleIconName. Build one from the same icns so the two never drift. actool comes with
 # Xcode; without it a local build still works, but make release refuses the bundle.
-if [ -f Resources/Perch.icns ] && xcrun --find actool >/dev/null 2>&1; then
-    CATALOG_WORK="$(mktemp -d)"
-    trap 'rm -rf "$CATALOG_WORK"' EXIT
-    APPICONSET="$CATALOG_WORK/Assets.xcassets/Perch.appiconset"
-    mkdir -p "$APPICONSET" "$CATALOG_WORK/out"
-    iconutil -c iconset -o "$CATALOG_WORK/Perch.iconset" Resources/Perch.icns
-    cp "$CATALOG_WORK"/Perch.iconset/*.png "$APPICONSET/"
-    {
-        printf '{"images":['
-        sep=''
-        for size in 16 32 128 256 512; do
-            for scale in 1 2; do
-                name="icon_${size}x${size}"
-                [ "$scale" = 2 ] && name="${name}@2x"
-                printf '%s{"idiom":"mac","size":"%sx%s","scale":"%sx","filename":"%s.png"}' \
-                    "$sep" "$size" "$size" "$scale" "$name"
-                sep=','
-            done
-        done
-        printf '],"info":{"version":1,"author":"xcode"}}\n'
-    } > "$APPICONSET/Contents.json"
-    printf '{"info":{"version":1,"author":"xcode"}}\n' > "$CATALOG_WORK/Assets.xcassets/Contents.json"
-    xcrun actool "$CATALOG_WORK/Assets.xcassets" \
-        --compile "$CATALOG_WORK/out" \
-        --platform macosx \
-        --minimum-deployment-target 15.0 \
-        --app-icon Perch \
-        --output-partial-info-plist "$CATALOG_WORK/partial.plist" \
-        --errors --warnings >/dev/null
-    cp "$CATALOG_WORK/out/Assets.car" "$CONTENTS/Resources/Assets.car"
+if ! [ -f "$ICON" ]; then
+    : # Already warned about above.
+elif xcrun --find actool >/dev/null 2>&1; then
+    ./scripts/icon/compile-catalog.sh "$ICON" "$CONTENTS/Resources"
 else
     printf 'warning: actool (Xcode) not found; the bundle has no Assets.car and cannot go to the App Store\n' >&2
 fi
@@ -64,10 +80,15 @@ cp Resources/Acknowledgements.txt "$CONTENTS/Resources/Acknowledgements.txt"
 
 # Tells macOS to move the pre-sandbox ~/Library/Application Support/Perch into the
 # container on first launch, so existing broker profiles survive the move to the sandbox.
-cp Resources/container-migration.plist "$CONTENTS/Resources/container-migration.plist"
+# Only the store build migrates. A dev build doing it would empty the folder the
+# unsandboxed `make run` uses, and the move happens only once, into whichever container
+# launches first.
+if [ "$VARIANT" = store ]; then
+    cp Resources/container-migration.plist "$CONTENTS/Resources/container-migration.plist"
+    plutil -lint "$CONTENTS/Resources/container-migration.plist" >/dev/null
+fi
 
 plutil -lint "$CONTENTS/Info.plist" >/dev/null
-plutil -lint "$CONTENTS/Resources/container-migration.plist" >/dev/null
 
 # Signing identity.
 #
@@ -92,5 +113,6 @@ codesign --force --sign "$IDENTITY" \
     "$APP"
 
 codesign --verify --deep --strict "$APP"
-printf '\nBuilt %s (%s)\n' "$APP" "$(du -sh "$APP" | cut -f1)"
+printf '\nBuilt %s (%s): variant %s, %s, bundle ID %s\n' \
+    "$APP" "$(du -sh "$APP" | cut -f1)" "$VARIANT" "$BUNDLE_NAME" "$BUNDLE_ID"
 printf 'Run it with: open %s\n' "$APP"

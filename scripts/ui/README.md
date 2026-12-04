@@ -31,8 +31,14 @@ swift scripts/ui/ax.swift find "Disconnect"
 swift scripts/ui/click.swift 664 508
 ```
 
-Activate the app before dumping (`osascript -e 'tell application "Perch" to activate'`):
-an unfocused window often exposes only the menu bar, which reads like a broken UI.
+Activate the app before dumping (`osascript -e 'tell application "Perch Dev" to activate'`
+for a `make app` build, `"Perch"` for the App Store one): an unfocused window often
+exposes only the menu bar, which reads like a broken UI.
+
+Both tools find Perch Dev (`dev.fore.perch.dev`) first and the App Store Perch
+(`dev.fore.perch`) otherwise. When both are open, choose one with
+`PERCH_BUNDLE_ID=dev.fore.perch swift scripts/ui/ax.swift dump` or
+`swift scripts/ui/perchwin.swift Perch`.
 
 `ax.swift` is usually the better tool: it needs no coordinates, reads the UI as text,
 and keeps working when the display is asleep. It also tells you what assistive

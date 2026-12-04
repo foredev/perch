@@ -25,8 +25,13 @@ func describe(_ element: AXUIElement) -> String {
     return parts.isEmpty ? role : "\(role): \(parts.joined(separator: " | "))"
 }
 
-guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "dev.fore.perch" }) else {
-    print("Perch is not running"); exit(1)
+// Perch Dev (`make app`) first, then the App Store Perch. PERCH_BUNDLE_ID picks one
+// explicitly, for when both are open.
+let bundleIDs = ProcessInfo.processInfo.environment["PERCH_BUNDLE_ID"].map { [$0] }
+    ?? ["dev.fore.perch.dev", "dev.fore.perch"]
+let running = NSWorkspace.shared.runningApplications
+guard let app = bundleIDs.lazy.compactMap({ id in running.first(where: { $0.bundleIdentifier == id }) }).first else {
+    print("Perch is not running (looked for \(bundleIDs.joined(separator: ", ")))"); exit(1)
 }
 let root = AXUIElementCreateApplication(app.processIdentifier)
 

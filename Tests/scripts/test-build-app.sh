@@ -1,5 +1,8 @@
 #!/bin/bash
 # Verifies scripts/build-app.sh produces a launchable, signed bundle.
+#
+# It builds the default variant, Perch Dev. The store variant differs only in its
+# identity, icon and container-migration.plist, and scripts/release.sh asserts those.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -14,15 +17,22 @@ check() {
     fi
 }
 
-printf 'Building Perch.app...\n'
-./scripts/build-app.sh >/dev/null
+printf 'Checking the icons:\n'
+check "dev icon is committed"         "[ -s Resources/PerchDev.icns ]"
+check "dev icon differs from Perch's" "! cmp -s Resources/Perch.icns Resources/PerchDev.icns"
+
+printf 'Building Perch.app (dev variant)...\n'
+env -u PERCH_VARIANT ./scripts/build-app.sh >/dev/null
 
 APP="dist/Perch.app"
 printf 'Checking bundle:\n'
 check "executable exists"            "[ -x '$APP/Contents/MacOS/Perch' ]"
 check "executable is arm64"          "lipo -archs '$APP/Contents/MacOS/Perch' | grep arm64"
 check "Info.plist is valid"          "plutil -lint '$APP/Contents/Info.plist'"
-check "bundle id is dev.fore.perch"  "[ \"\$(plutil -extract CFBundleIdentifier raw '$APP/Contents/Info.plist')\" = 'dev.fore.perch' ]"
+check "bundle id is dev.fore.perch.dev" "[ \"\$(plutil -extract CFBundleIdentifier raw '$APP/Contents/Info.plist')\" = 'dev.fore.perch.dev' ]"
+check "bundle name is Perch Dev"     "[ \"\$(plutil -extract CFBundleName raw '$APP/Contents/Info.plist')\" = 'Perch Dev' ]"
+check "display name is Perch Dev"    "[ \"\$(plutil -extract CFBundleDisplayName raw '$APP/Contents/Info.plist')\" = 'Perch Dev' ]"
+check "source Info.plist is the store's" "[ \"\$(plutil -extract CFBundleIdentifier raw Resources/Info.plist)\" = 'dev.fore.perch' ]"
 check "minimum system is 15.0"       "[ \"\$(plutil -extract LSMinimumSystemVersion raw '$APP/Contents/Info.plist')\" = '15.0' ]"
 check "code signature verifies"      "codesign --verify --deep --strict '$APP'"
 check "hardened runtime enabled"     "codesign -d --verbose=4 '$APP' 2>&1 | grep 'flags=.*runtime'"
@@ -31,23 +41,37 @@ check "no restricted entitlements"   "! codesign -d --entitlements - '$APP' 2>&1
 check "app sandbox entitlement set"  "codesign -d --entitlements - --xml '$APP' 2>/dev/null | grep -o '<key>com.apple.security.app-sandbox</key><true/>'"
 check "user-selected read entitlement" "codesign -d --entitlements - --xml '$APP' 2>/dev/null | grep -o '<key>com.apple.security.files.user-selected.read-only</key><true/>'"
 check "bookmarks entitlement set"    "codesign -d --entitlements - --xml '$APP' 2>/dev/null | grep -o '<key>com.apple.security.files.bookmarks.app-scope</key><true/>'"
-check "migration plist is bundled"   "[ -s '$APP/Contents/Resources/container-migration.plist' ]"
-check "migration plist is valid"     "plutil -lint '$APP/Contents/Resources/container-migration.plist'"
-check "migration moves Perch folder" "[ \"\$(plutil -extract Move.0 raw '$APP/Contents/Resources/container-migration.plist')\" = '\${ApplicationSupport}/Perch' ]"
+check "no container migration in dev" "[ ! -e '$APP/Contents/Resources/container-migration.plist' ]"
+check "migration plist is valid"     "plutil -lint Resources/container-migration.plist"
+check "migration moves Perch folder" "[ \"\$(plutil -extract Move.0 raw Resources/container-migration.plist)\" = '\${ApplicationSupport}/Perch' ]"
 check "icon is in the bundle"       "[ -s '$APP/Contents/Resources/Perch.icns' ]"
+check "bundle icon is the dev icon" "cmp -s Resources/PerchDev.icns '$APP/Contents/Resources/Perch.icns'"
 check "asset catalog is bundled"   "[ -s '$APP/Contents/Resources/Assets.car' ]"
 check "asset catalog has the icon" "xcrun assetutil --info '$APP/Contents/Resources/Assets.car' | grep -q '\"Name\" : \"Perch\"'"
+
+# macOS shows the Assets.car icon (CFBundleIconName) in the Dock and Finder, not the
+# .icns, and both variants name it "Perch". So compile reference catalogs from each icns
+# and compare the per-image digests: the bundle's must match the dev icon's, not Perch's.
+CATALOGS="$(mktemp -d)"
+catalog_digests() {
+    xcrun assetutil --info "$1" | grep -E '"(RenditionName|SHA1Digest)"'
+}
+./scripts/icon/compile-catalog.sh Resources/PerchDev.icns "$CATALOGS/dev"
+./scripts/icon/compile-catalog.sh Resources/Perch.icns "$CATALOGS/store"
+check "asset catalog is the dev icon" "[ \"\$(catalog_digests '$APP/Contents/Resources/Assets.car')\" = \"\$(catalog_digests '$CATALOGS/dev/Assets.car')\" ]"
+check "asset catalog is not Perch's" "[ \"\$(catalog_digests '$APP/Contents/Resources/Assets.car')\" != \"\$(catalog_digests '$CATALOGS/store/Assets.car')\" ]"
+rm -rf "$CATALOGS"
 check "acknowledgements bundled"    "[ -s '$APP/Contents/Resources/Acknowledgements.txt' ]"
 check "acknowledgements are current" "./scripts/acknowledgements.sh --check"
 check "Info.plist names the icon"    "[ \"\$(plutil -extract CFBundleIconFile raw '$APP/Contents/Info.plist')\" = 'Perch' ]"
 
 # A bundle can sign cleanly and still be refused by launchd, so actually launch it.
 #
-# Not dist/Perch.app itself, though. It is sandboxed and carries container-migration.plist,
-# so its first launch moves the developer's real ~/Library/Application Support/Perch into
-# ~/Library/Containers/dev.fore.perch, after which the unsandboxed `make run` starts with no
-# brokers. A routine check must not do that. So launch a copy under a test bundle ID with
-# the migration plist removed: it gets its own empty container and touches no real data.
+# Not dist/Perch.app itself, though: that is Perch Dev, and launching it would create or
+# use the developer's own ~/Library/Containers/dev.fore.perch.dev. So launch a copy under
+# a test bundle ID: it gets its own empty container and touches no real data. (A dev
+# bundle has no container-migration.plist, so the copy cannot move
+# ~/Library/Application Support/Perch either; the check below makes sure of that.)
 TEST_ID="dev.fore.perch.bundletest"
 SCRATCH="$(mktemp -d)"
 TEST_APP="$SCRATCH/Perch.app"
@@ -59,7 +83,6 @@ cleanup() {
 trap cleanup EXIT
 
 cp -R "$APP" "$TEST_APP"
-rm "$TEST_APP/Contents/Resources/container-migration.plist"
 plutil -replace CFBundleIdentifier -string "$TEST_ID" "$TEST_APP/Contents/Info.plist"
 # Editing the bundle breaks its signature, so sign the copy again with the same
 # entitlements and hardened runtime, keeping it as close to the real bundle as possible.

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds dist/Perch.pkg for the Mac App Store: the app from build-app.sh, re-signed with
+# Builds dist/Perch.pkg for the Mac App Store: the store variant of the app from
+# build-app.sh (PERCH_VARIANT=store, bundle ID dev.fore.perch), re-signed with
 # an Apple Distribution certificate and the store provisioning profile, wrapped in a
 # signed installer package, then validated by App Store Connect.
 #
@@ -49,6 +50,7 @@ if [ -f release.env ]; then
 fi
 
 BUNDLE_ID="dev.fore.perch"
+BUNDLE_NAME="Perch"
 APP="dist/Perch.app"
 PKG="dist/Perch.pkg"
 APP_IDENTITY="${PERCH_APP_IDENTITY:-Apple Distribution}"
@@ -265,6 +267,13 @@ fi
 
 # Preflight: check everything before spending a release build on it.
 
+# Only the store variant of the bundle may reach the store. A dev build has its own bundle
+# ID, name and icon and no container migration, so uploading one would be a different app.
+case "${PERCH_VARIANT:-store}" in
+    store) ;;
+    *) fail "PERCH_VARIANT is '$PERCH_VARIANT', but a release is always the store variant; unset it (environment or release.env)" ;;
+esac
+
 [ "$MODE" != upload ] || check_release_state
 
 PROFILE="${PERCH_PROFILE:-}"
@@ -325,7 +334,18 @@ fi
 
 # Build, then replace the ad-hoc signature with the store one.
 
-./scripts/build-app.sh
+PERCH_VARIANT=store ./scripts/build-app.sh
+
+# Check the bundle really is the store build before signing anything for the store.
+built_value() { plutil -extract "$1" raw "$APP/Contents/Info.plist" 2>/dev/null || true; }
+BUILT_ID="$(built_value CFBundleIdentifier)"
+[ "$BUILT_ID" = "$BUNDLE_ID" ] \
+    || fail "the bundle's CFBundleIdentifier is '$BUILT_ID', not $BUNDLE_ID; build-app.sh did not build the store variant"
+BUILT_NAME="$(built_value CFBundleName)"
+[ "$BUILT_NAME" = "$BUNDLE_NAME" ] \
+    || fail "the bundle's CFBundleName is '$BUILT_NAME', not $BUNDLE_NAME; build-app.sh did not build the store variant"
+[ -s "$APP/Contents/Resources/container-migration.plist" ] \
+    || fail "the bundle has no container-migration.plist, so the store build would not carry existing users' brokers into the sandbox"
 
 printf '\nPreparing %s %s (%s) for the App Store, team %s...\n' "$APP" "$VERSION" "$BUILD_NUMBER" "$TEAM_ID"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"

@@ -96,6 +96,36 @@ import Testing
     }
 }
 
+/// The App Store build and dev builds share one Mac, so they must never share passwords.
+@Suite struct KeychainServiceTests {
+    @Test func theStoreBuildKeepsTheServiceExistingPasswordsLiveUnder() {
+        #expect(KeychainSecretStore.defaultService(forBundleIdentifier: "dev.fore.perch") == "dev.fore.Perch")
+    }
+
+    @Test func theDevBuildUsesItsOwnService() {
+        #expect(KeychainSecretStore.defaultService(forBundleIdentifier: "dev.fore.perch.dev") == "dev.fore.Perch.dev")
+    }
+
+    @Test func anUnbundledRunCountsAsADevBuild() {
+        // `make run` has no bundle, so Bundle.main.bundleIdentifier is nil.
+        #expect(KeychainSecretStore.defaultService(forBundleIdentifier: nil) == "dev.fore.Perch.dev")
+    }
+
+    @Test(arguments: ["dev.fore.perch.bundletest", "dev.fore.Perch", "DEV.FORE.PERCH", "dev.fore.perch ", ""])
+    func anyOtherBundleIDCountsAsADevBuild(_ bundleID: String) {
+        #expect(KeychainSecretStore.defaultService(forBundleIdentifier: bundleID) == "dev.fore.Perch.dev")
+    }
+
+    @Test func theTwoServicesDiffer() {
+        #expect(KeychainSecretStore.storeService != KeychainSecretStore.developmentService)
+    }
+
+    @Test func theDefaultFollowsThisProcess() {
+        // The test runner is not the App Store bundle, so it must never get the store service.
+        #expect(KeychainSecretStore().service == "dev.fore.Perch.dev")
+    }
+}
+
 @Suite struct KeychainSecretStoreTests {
     /// Uses a dedicated service name so a failing test can never touch real credentials.
     let store = KeychainSecretStore(service: "dev.fore.Perch.tests")
