@@ -3,11 +3,12 @@
 # an Apple Distribution certificate and the store provisioning profile, wrapped in a
 # signed installer package, then validated by App Store Connect. Uploads with --upload.
 #
-# Needs, once per machine (see docs/app-store/releasing.md):
-#   PERCH_PROFILE      path to the Mac App Store provisioning profile for dev.fore.perch
-#   ASC_KEY_ID         App Store Connect API key ID; AuthKey_<id>.p8 in
-#                      ~/.appstoreconnect/private_keys
-#   ASC_ISSUER_ID      the API key's issuer ID
+# Needs, once per machine, in release.env at the repo root (git ignores it; copy
+# release.env.example) or in the environment (see docs/app-store/releasing.md):
+#   PERCH_PROFILE        path to the Mac App Store provisioning profile for dev.fore.perch
+#   PERCH_ASC_KEY_ID     App Store Connect API key ID; AuthKey_<id>.p8 in
+#                        ~/.appstoreconnect/private_keys
+#   PERCH_ASC_ISSUER_ID  the API key's issuer ID
 # Optional:
 #   PERCH_BUILD_NUMBER CFBundleVersion; defaults to the commit count on HEAD
 #   PERCH_APP_IDENTITY / PERCH_INSTALLER_IDENTITY  certificate names, when the defaults
@@ -26,6 +27,17 @@ done
 
 fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# Settings for this repo only, so they stay out of the shell profile shared with
+# other projects. The environment wins over the file.
+if [ -f release.env ]; then
+    env_profile="${PERCH_PROFILE:-}" env_key="${PERCH_ASC_KEY_ID:-}" env_issuer="${PERCH_ASC_ISSUER_ID:-}"
+    # shellcheck source=/dev/null
+    source release.env
+    PERCH_PROFILE="${env_profile:-${PERCH_PROFILE:-}}"
+    PERCH_ASC_KEY_ID="${env_key:-${PERCH_ASC_KEY_ID:-}}"
+    PERCH_ASC_ISSUER_ID="${env_issuer:-${PERCH_ASC_ISSUER_ID:-}}"
+fi
+
 BUNDLE_ID="dev.fore.perch"
 APP="dist/Perch.app"
 PKG="dist/Perch.pkg"
@@ -35,10 +47,13 @@ INSTALLER_IDENTITY="${PERCH_INSTALLER_IDENTITY:-3rd Party Mac Developer Installe
 # Preflight: check everything before spending a release build on it.
 
 PROFILE="${PERCH_PROFILE:-}"
-[ -n "$PROFILE" ] || fail "set PERCH_PROFILE to the Mac App Store provisioning profile"
+[ -n "$PROFILE" ] || fail "set PERCH_PROFILE in release.env to the Mac App Store provisioning profile"
+PROFILE="${PROFILE/#\~/$HOME}"
 [ -f "$PROFILE" ] || fail "no provisioning profile at $PROFILE"
-: "${ASC_KEY_ID:?set ASC_KEY_ID to the App Store Connect API key ID}"
-: "${ASC_ISSUER_ID:?set ASC_ISSUER_ID to the App Store Connect API issuer ID}"
+ASC_KEY_ID="${PERCH_ASC_KEY_ID:-}"
+ASC_ISSUER_ID="${PERCH_ASC_ISSUER_ID:-}"
+[ -n "$ASC_KEY_ID" ] || fail "set PERCH_ASC_KEY_ID in release.env to the App Store Connect API key ID"
+[ -n "$ASC_ISSUER_ID" ] || fail "set PERCH_ASC_ISSUER_ID in release.env to the API key's issuer ID"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

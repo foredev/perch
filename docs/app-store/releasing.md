@@ -19,15 +19,17 @@ In App Store Connect, under Users and Access, Integrations, Team Keys:
 3. Create an API key with the App Manager role. Download `AuthKey_<KEY ID>.p8` (it can
    only be downloaded once) into `~/.appstoreconnect/private_keys/`.
 
-Then set, for example in your shell profile:
+Then copy `release.env.example` to `release.env` at the repo root and fill it in. Git
+ignores `release.env`, and keeping the settings there rather than in your shell profile
+keeps them away from other projects. Variables set in the environment override the file.
 
 ```bash
-export PERCH_PROFILE=~/Certificates/Perch_Mac_App_Store.provisionprofile
-export ASC_KEY_ID=<key ID>
-export ASC_ISSUER_ID=<issuer ID shown above the key list>
+PERCH_PROFILE=~/Certificates/Perch_Mac_App_Store.provisionprofile
+PERCH_ASC_KEY_ID=<key ID>
+PERCH_ASC_ISSUER_ID=<issuer ID shown above the key list>
 ```
 
-Never commit the profile or the key. `.gitignore` excludes both file types.
+Never commit the profile, the key or `release.env`. `.gitignore` excludes all three.
 
 ## Each release
 
