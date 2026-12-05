@@ -85,11 +85,11 @@ folder `make run` uses.
 `dev.fore.perch.bundletest`, so it gets its own empty container and leaves both your
 Perch Dev and your App Store Perch alone.
 
-The bundle is ad-hoc signed, which is enough for your own machines. Distributing
-it to others would mean signing with a Developer ID identity and notarizing —
-change the `--sign -` in `scripts/build-app.sh` and add an `xcrun notarytool`
-step. The bundle is sandboxed (`Resources/Perch.entitlements`), which is also what the
-Mac App Store requires.
+A build of your own is ad-hoc signed unless you set `PERCH_SIGN_IDENTITY` (see
+[Keychain prompts on every build](#keychain-prompts-on-every-build)). That is enough for
+your own machines. Perch reaches other people through the Mac App Store, which signs
+the App Store version, so it does not need a Developer ID or notarization. Both
+identities are sandboxed (`Resources/Perch.entitlements`), as the Mac App Store requires.
 
 ## Layout
 
@@ -370,9 +370,10 @@ Deliberate, and worth knowing before you rely on Perch:
 - **No Protobuf, CBOR or MessagePack decoding.** JSON, text and hex only.
 - **Sandboxed.** Perch can read only files you chose with **Choose…**: certificates,
   keys and a file to publish. A typed path fails with a message saying so.
-- **Ad-hoc signed by default.** Fine on your own machines, but it makes macOS
-  re-ask for Keychain access after each rebuild; see above. Distributing it means
-  signing with a Developer ID and notarizing.
+- **Builds of your own are ad-hoc signed by default.** That makes macOS re-ask for
+  Keychain access after each rebuild; see
+  [Keychain prompts on every build](#keychain-prompts-on-every-build). The App Store
+  version is not affected.
 - **Layout is per-app, not per-window.** The per-window approach lost the layout on
   relaunch; see the Milestone 1 notes.
 - **One window.** Several brokers can be connected at once, but they share one window.
