@@ -10,12 +10,12 @@
 -->
 <style>
   :root {
-    --win-bg: #26262a;
+    --win-bg: #1f1f26;
     --pane: #2b2b2f;
     --row-alt: #303034;
     --sidebar: #36363b;
     --titlebar: #323236;
-    --line: #3d3d42;
+    --line: rgba(255,255,255,.08);
     --text: #e8e8ea;
     --text2: #a0a0a6;
     --text3: #6c6c72;
@@ -52,29 +52,40 @@
   .left-copy li::before { content: ""; position: absolute; left: 2px; top: 13px; width: 16px; height: 16px; border-radius: 50%;
     background: radial-gradient(circle at 35% 35%, #ffc067, #ff6a3d); box-shadow: 0 0 12px rgba(255,120,50,.5); }
 
-  /* ---------- window ---------- */
-  .win { width: 1240px; height: 780px; border-radius: 12px; overflow: hidden; background: var(--win-bg);
-    box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 0 0 .5px #000, 0 40px 90px rgba(0,0,0,.55), 0 10px 30px rgba(0,0,0,.35);
+  /* ---------- window (macOS 26 Liquid Glass) ---------- */
+  .win { width: 1240px; height: 780px; border-radius: 18px; overflow: hidden; background: var(--win-bg);
+    box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 0 0 .5px #000, 0 40px 90px rgba(0,0,0,.55), 0 10px 30px rgba(0,0,0,.35);
     display: flex; font-size: 13px; position: relative; }
-  .sb { width: 215px; background: var(--sidebar); display: flex; flex-direction: column; border-right: 1px solid #1d1d20; }
-  .sb .tl { height: 44px; display: flex; align-items: center; padding-left: 14px; gap: 8px; }
+  .glass { background: linear-gradient(180deg, rgba(255,255,255,.11), rgba(255,255,255,.05)); border: 1px solid rgba(255,255,255,.12);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 2px 8px rgba(0,0,0,.25); backdrop-filter: blur(14px); }
+  .sb { width: 222px; margin: 8px 0 8px 8px; border-radius: 14px; display: flex; flex-direction: column; position: relative; overflow: hidden;
+    background: radial-gradient(260px 220px at 30% 45%, rgba(120,90,200,.16), transparent 70%), linear-gradient(180deg, #2c2c37, #26262f);
+    border: 1px solid rgba(255,255,255,.08); box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+  .sb .tl { height: 46px; display: flex; align-items: center; padding-left: 14px; gap: 8px; }
+  .sb .tl .circ { margin-left: auto; margin-right: 8px; }
+  .circ { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: none; }
   .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
-  .sb .sec { font-size: 11px; font-weight: 600; color: var(--text3); padding: 14px 14px 5px; }
-  .sb .item { display: flex; align-items: center; gap: 6px; padding: 4px 10px; margin: 0 8px; border-radius: 6px; }
+  .sb .sec { font-size: 11px; font-weight: 600; color: var(--text3); padding: 12px 14px 5px; }
+  .sb .item { display: flex; align-items: center; gap: 6px; padding: 5px 10px; margin: 0 8px; border-radius: 8px; }
   .sb .item.sel { background: rgba(255,255,255,.1); }
   .sb .sub { font-size: 10px; color: var(--text2); }
   .sb .grow { flex: 1; }
-  .sb .foot { border-top: 1px solid #2a2a2e; padding: 10px 12px; display: flex; gap: 8px; align-items: center; color: var(--text); }
+  .sb .foot { padding: 10px 14px 12px; display: flex; gap: 10px; align-items: center; color: var(--text); }
   .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  .titlebar { height: 44px; background: var(--titlebar); display: flex; align-items: center; padding: 0 14px; gap: 10px; border-bottom: 1px solid #1b1b1e; }
+  .titlebar { height: 52px; display: flex; align-items: center; padding: 0 10px; gap: 10px; position: relative; }
   .titlebar .t { font-weight: 700; font-size: 15px; }
-  .titlebar .icons { margin-left: auto; display: flex; gap: 16px; color: var(--text2); }
+  .titlebar .icons { margin-left: auto; display: flex; gap: 14px; align-items: center; color: var(--text); height: 32px; padding: 0 12px; border-radius: 16px; }
+  .views { position: absolute; left: 50%; transform: translateX(-50%); display: flex; padding: 3px; border-radius: 17px; font-size: 13px; }
+  .views span { padding: 5px 14px; border-radius: 14px; color: var(--text); }
+  .views span.on { background: rgba(255,255,255,.14); }
   .body { flex: 1; display: flex; min-height: 0; }
-  .tree { width: 210px; background: var(--pane); border-right: 1px solid #1d1d20; display: flex; flex-direction: column; }
-  .search { display: flex; align-items: center; gap: 6px; color: var(--text3); padding: 9px 10px; font-size: 12.5px; }
-  .search .n { margin-left: auto; color: var(--text2); font-size: 11px; }
-  .trow { display: flex; align-items: center; gap: 5px; height: 25px; padding-right: 10px; margin: 0 6px; border-radius: 5px; border-bottom: 1px solid rgba(255,255,255,.03); }
-  .trow.sel { background: rgba(255,255,255,.12); }
+  .tree { width: 210px; display: flex; flex-direction: column; border-right: 1px solid rgba(255,255,255,.07); }
+  .search { display: flex; align-items: center; gap: 6px; color: var(--text3); padding: 6px 10px 8px; font-size: 12.5px; }
+  .search .cap { flex: 1; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; }
+  .search .n { color: var(--text2); font-size: 11px; }
+  .trow { display: flex; align-items: center; gap: 5px; height: 25px; padding-right: 10px; margin: 0 6px; border-radius: 7px; border-bottom: 1px solid rgba(255,255,255,.035); }
+  .trow.sel { background: #2b5fd9; border-color: transparent; }
+  .trow.sel .rate, .trow.sel .cnt, .trow.sel .pv { color: rgba(255,255,255,.8); }
   .trow .chev { width: 12px; color: var(--text2); font-size: 9px; text-align: center; flex: none; }
   .trow .name { white-space: nowrap; }
   .trow .pv { font-family: var(--mono); font-size: 10.5px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
@@ -82,36 +93,37 @@
   .trow .rate { font-size: 10px; color: var(--text3); font-variant-numeric: tabular-nums; }
   .trow .cnt { font-size: 11px; color: var(--text2); font-variant-numeric: tabular-nums; min-width: 18px; text-align: right; }
   .pin { color: var(--orange); font-size: 9px; }
-  .col { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--pane); }
-  .tbar { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
-  .fld { background: var(--field); border-radius: 6px; height: 24px; display: flex; align-items: center; padding: 0 8px; gap: 6px; color: var(--text3); font-size: 12.5px; }
+  .col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .tbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px 8px; }
+  .fld { border-radius: 13px; height: 26px; display: flex; align-items: center; padding: 0 11px; gap: 6px; color: var(--text3); font-size: 12.5px; }
   .fld.mono { font-family: var(--mono); font-size: 12px; }
-  .btn { background: #4a4a50; border-radius: 6px; height: 24px; min-width: 28px; display: flex; align-items: center; justify-content: center; color: var(--text); padding: 0 8px; gap: 6px; font-size: 12.5px; }
+  .btn { border-radius: 9px; height: 26px; min-width: 30px; display: flex; align-items: center; justify-content: center; color: var(--text); padding: 0 9px; gap: 6px; font-size: 12.5px; }
+  .btn.cap { border-radius: 13px; padding: 0 12px; }
   .stat { font-size: 11.5px; color: var(--text2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  table { border-collapse: collapse; width: 100%; table-layout: fixed; }
-  th { text-align: left; font-weight: 500; font-size: 12.5px; padding: 6px 10px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); color: var(--text); }
-  th:last-child { border-right: none; }
+  table { border-collapse: separate; border-spacing: 0; width: 100%; table-layout: fixed; }
+  th { text-align: left; font-weight: 500; font-size: 12.5px; padding: 6px 10px 7px; border-bottom: 1px solid var(--line); color: var(--text); }
   td { padding: 0 10px; height: 23px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
-  tbody tr:nth-child(even) td { background: var(--row-alt); }
-  tbody tr.sel td { background: #2357b8 !important; color: #fff; }
+  tbody tr:nth-child(even) td { background: rgba(255,255,255,.035); }
+  tbody tr td:first-child { border-radius: 6px 0 0 6px; } tbody tr td:last-child { border-radius: 0 6px 6px 0; }
+  tbody tr.sel td { background: #2b5fd9 !important; color: #fff; }
   td.time { color: var(--text2); font-variant-numeric: tabular-nums; }
+  tr.sel td.time { color: rgba(255,255,255,.85); }
   td.pl { font-family: var(--mono); font-size: 12px; }
+  .tablewrap { padding: 0 8px; }
   .detail { border-top: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; flex: 1; }
   .dhead { display: flex; align-items: flex-start; padding: 10px 12px; gap: 8px; border-bottom: 1px solid var(--line); }
   .dhead .tp { font-family: var(--mono); font-size: 12.5px; }
   .dhead .meta { font-size: 11px; color: var(--text2); margin-top: 5px; display: flex; gap: 8px; }
-  .seg { display: flex; background: #3a3a3f; border-radius: 6px; padding: 2px; font-size: 12.5px; }
-  .seg span { padding: 2px 11px; border-radius: 5px; }
-  .seg span.on { background: #5d5d64; }
+  .seg { display: flex; border-radius: 13px; padding: 2px; font-size: 12.5px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.08); }
+  .seg span { padding: 2px 11px; border-radius: 11px; }
+  .seg span.on { background: rgba(255,255,255,.16); }
+  .seg.blue span.on { background: var(--accent); color: #fff; }
   pre { font-family: var(--mono); font-size: 12.5px; line-height: 1.55; padding: 10px 14px; color: var(--text); white-space: pre-wrap; flex: 1; overflow: hidden; }
-  .tabs { padding: 8px 12px; border-top: 1px solid var(--line); }
-  .tabs .seg { display: inline-flex; }
-  .tabs .seg span { padding: 3px 14px; }
-  .pub { width: 300px; background: #2d2d31; border-left: 1px solid #1d1d20; display: flex; flex-direction: column; }
-  .card { background: #333338; border: 1px solid #3f3f45; border-radius: 9px; margin: 0 12px 10px; }
-  .card .r { display: flex; align-items: center; padding: 9px 12px; border-bottom: 1px solid #3f3f45; gap: 8px; }
+  .pub { width: 300px; border-left: 1px solid rgba(255,255,255,.07); display: flex; flex-direction: column; }
+  .card { background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.06); border-radius: 12px; margin: 0 12px 10px; }
+  .card .r { display: flex; align-items: center; padding: 9px 12px; border-bottom: 1px solid rgba(255,255,255,.06); gap: 8px; }
   .card .r:last-child { border-bottom: none; }
-  .lbl { font-weight: 600; font-size: 13px; padding: 12px 14px 8px; }
+  .lbl { font-weight: 600; font-size: 12px; color: var(--text2); padding: 10px 14px 7px; }
   .toggle { width: 32px; height: 18px; border-radius: 9px; background: #57575d; position: relative; margin-left: auto; }
   .toggle::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #ddd; }
   .toggle.on { background: var(--accent); }
@@ -119,6 +131,16 @@
   .chart-wrap { padding: 6px 12px 2px; }
   .legend { font-size: 10.5px; color: var(--text2); padding: 2px 12px 8px; }
   svg { display: block; }
+
+  /* performance slide */
+  .stats { position: absolute; left: 110px; right: 110px; top: 238px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; z-index: 2; }
+  .stat-tile { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 20px; padding: 20px 22px 18px;
+    backdrop-filter: blur(10px); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+  .stat-tile .num { font-size: 50px; font-weight: 700; letter-spacing: -1.5px; line-height: 1; font-variant-numeric: tabular-nums;
+    background: linear-gradient(90deg, #ffc067, #ff6a3d); -webkit-background-clip: text; color: transparent; }
+  .stat-tile .num span { font-size: 22px; letter-spacing: -.3px; }
+  .stat-tile .cap { margin-top: 10px; font-size: 16px; line-height: 1.35; color: rgba(225,240,245,.82); }
+  .foot-note { position: absolute; left: 0; right: 0; top: 420px; text-align: center; font-size: 13px; color: rgba(225,240,245,.5); z-index: 2; }
 
   /* feature grid slide */
   .grid { position: absolute; left: 120px; right: 120px; top: 350px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; z-index: 2; }
@@ -139,13 +161,15 @@ const I = {
   search: '<svg width="12" height="12" viewBox="0 0 12 12"><circle cx="5" cy="5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 8l3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   pause: '<svg width="10" height="11" viewBox="0 0 10 11"><rect x="1" y="0" width="3" height="11" rx="1" fill="#fff"/><rect x="6" y="0" width="3" height="11" rx="1" fill="#fff"/></svg>',
   trash: '<svg width="13" height="14" viewBox="0 0 13 14"><path d="M1 3h11M4.5 3V1.5h4V3M2.5 3l.8 9.5h6.4l.8-9.5" fill="none" stroke="#ddd" stroke-width="1.2" stroke-linejoin="round"/></svg>',
-  list: '<svg width="20" height="14" viewBox="0 0 20 14"><path d="M1 2h2M6 2h13M1 7h2M6 7h13M1 12h2M6 12h13" stroke="#9a9aa0" stroke-width="1.3" stroke-linecap="round"/></svg>',
-  sidebar: '<svg width="20" height="16" viewBox="0 0 20 16"><rect x="1" y="1" width="18" height="14" rx="3" fill="none" stroke="#9a9aa0" stroke-width="1.3"/><path d="M7 1v14M3 5h2M3 8h2" stroke="#9a9aa0" stroke-width="1.3"/></svg>',
+  list: '<svg width="20" height="14" viewBox="0 0 20 14"><path d="M1 2h2M6 2h13M1 7h2M6 7h13M1 12h2M6 12h13" stroke="#e8e8ea" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  sidebar: '<svg width="20" height="16" viewBox="0 0 20 16"><rect x="1" y="1" width="18" height="14" rx="3" fill="none" stroke="#e8e8ea" stroke-width="1.3"/><path d="M7 1v14M3 5h2M3 8h2" stroke="#e8e8ea" stroke-width="1.3"/></svg>',
   addsub: '<svg width="18" height="17" viewBox="0 0 18 17"><path d="M3 1h12a2 2 0 012 2v8a2 2 0 01-2 2H8l-4 3v-3H3a2 2 0 01-2-2V3a2 2 0 012-2z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M9 4v6M6 7h6" stroke="currentColor" stroke-width="1.3"/></svg>',
   play: '<svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 5.5v7l5.5-3.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
   send: '<svg width="18" height="18" viewBox="0 0 18 18"><path d="M17 1L1 7.5l6.5 2.5L10 17z M7.5 10L17 1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
   filt: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="#ccc" stroke-width="1.2"/><path d="M4.5 6h7M5.5 8.5h5M7 11h2" stroke="#ccc" stroke-width="1.2" stroke-linecap="round"/></svg>',
   copy: '<svg width="12" height="13" viewBox="0 0 12 13"><rect x="3.5" y="3.5" width="7.5" height="9" rx="1.5" fill="none" stroke="#ddd" stroke-width="1.1"/><path d="M2 9.5h-.2A.8.8 0 011 8.7V1.8C1 1.4 1.4 1 1.8 1h5.4c.4 0 .8.4.8.8V2" fill="none" stroke="#ddd" stroke-width="1.1"/></svg>',
+  newfolder: '<svg width="17" height="13" viewBox="0 0 17 13"><path d="M1 2.2C1 1.5 1.5 1 2.2 1h3.3l1.4 1.5h5.9c.7 0 1.2.5 1.2 1.2v6.1c0 .7-.5 1.2-1.2 1.2H2.2C1.5 11 1 10.5 1 9.8z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M13.5 0.5v4M11.5 2.5h4" stroke="currentColor" stroke-width="1.2"/></svg>',
+  gh: '<svg width="15" height="15" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.6 0 0 3.6 0 8c0 3.5 2.3 6.5 5.5 7.6.4.1.5-.2.5-.4v-1.4c-2.2.5-2.7-1-2.7-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.2 1.9.9 2.3.7.1-.5.3-.9.5-1.1-1.8-.2-3.6-.9-3.6-4 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.2.8.6-.2 1.3-.3 2-.3s1.4.1 2 .3c1.5-1 2.2-.8 2.2-.8.4 1.1.2 1.9.1 2.1.5.6.8 1.3.8 2.1 0 3.1-1.9 3.7-3.6 3.9.3.3.6.8.6 1.5v2.2c0 .2.1.5.6.4C13.7 14.5 16 11.5 16 8c0-4.4-3.6-8-8-8z"/></svg>',
   pin: '<svg width="8" height="11" viewBox="0 0 8 11"><path d="M1.5 0h5l-.7 4L8 6.2H4.6L4 11l-.6-4.8H0L2.2 4z" fill="#ff9f0a"/></svg>',
 };
 const pin = I.pin;
@@ -224,7 +248,7 @@ const json = `{
 // ---------- window parts ----------
 function sidebar() {
   return `<div class="sb">
-    <div class="tl"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span style="margin-left:14px">${I.sidebar}</span></div>
+    <div class="tl">${lights()}<span class="circ glass">${I.sidebar}</span></div>
     <div class="sec">Connections</div>
     <div class="item"><span style="color:var(--text2);font-size:9px;width:10px">⌄</span>${I.folder}<span>Home Lab</span></div>
     <div class="item sel" style="align-items:flex-start;padding-left:22px"><span class="dot" style="width:8px;height:8px;background:var(--green);margin-top:5px;box-shadow:0 0 6px rgba(50,215,75,.7)"></span><div><div>Mosquitto</div><div class="sub">mqtt://broker.local:1883</div></div></div>
@@ -238,11 +262,19 @@ function sidebar() {
     <div class="item"><span class="dot" style="width:7px;height:7px;background:#8e8e93"></span><span style="color:var(--text2)">$SYS/#</span><span class="grow"></span><span class="sub">paused</span></div>
     <div class="item" style="margin-top:4px"><span style="color:var(--accent);font-size:17px;line-height:1">+</span><span>Add Subscription…</span></div>
     <div class="grow"></div>
-    <div class="foot"><span style="font-size:16px;line-height:1">+</span>Add Broker</div>
+    <div class="foot"><span style="font-size:16px;line-height:1">+</span>Add Broker<span style="color:var(--text2)">${I.newfolder}</span><span class="grow"></span><span style="color:var(--text2)">${I.gh}</span></div>
   </div>`;
 }
-function titlebar() {
-  return `<div class="titlebar">${I.list}<span class="t">Perch</span><div class="icons">${I.addsub}${I.play}${I.send}</div></div>`;
+function lights() {
+  return '<span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span>';
+}
+// The toolbar is see-through on macOS 26: glass circles and capsules, the view switch centred.
+function titlebar(view = 'Messages', withLights = false) {
+  const views = ['Messages', 'History', 'Events'].map(t => `<span class="${t === view ? 'on' : ''}">${t}</span>`).join('');
+  return `<div class="titlebar">${withLights ? `<span style="display:flex;gap:8px;margin:0 8px 0 6px">${lights()}</span><span class="circ glass">${I.sidebar}</span>` : ''}
+    <span class="circ glass">${I.list}</span><span class="t">Perch</span>
+    <div class="views glass">${views}</div>
+    <div class="icons glass">${I.addsub}${I.play}${I.send}</div></div>`;
 }
 function treePane(w = 210) {
   const rows = tree.map(([d, name, exp, pv, rate, cnt, ret, sel]) => `
@@ -252,37 +284,33 @@ function treePane(w = 210) {
       ${pv ? `<span class="pv">${pv}</span>` : ''}
       <span class="sp"></span>${rate ? `<span class="rate">${rate}</span>` : ''}<span class="cnt">${cnt}</span>
     </div>`).join('');
-  return `<div class="tree" style="width:${w}px"><div class="search">${I.search}Filter topics<span class="n">212</span></div>${rows}</div>`;
+  return `<div class="tree" style="width:${w}px"><div class="search"><div class="cap glass">${I.search}Filter topics</div><span class="n">212</span></div>${rows}</div>`;
 }
 function streamToolbar(q) {
   return `<div class="tbar">
-    <div class="btn" style="background:#5a5a62;width:28px">${I.pause}</div>
-    <div class="fld mono" style="width:${q ? 150 : 200}px;${q ? 'color:var(--text)' : ''}">${q ? 'home/energy/+' : '# Topic filter'}</div>
-    <div class="fld" style="flex:1;min-width:0;white-space:nowrap;${q ? 'color:var(--text);font-family:var(--mono);font-size:12px;box-shadow:0 0 0 2px rgba(47,140,255,.6)' : ''}">${I.search}${q ? q : 'Search payloads'}<span style="margin-left:auto;background:${q ? 'var(--accent)' : '#55555c'};color:#eee;border-radius:4px;padding:0 5px;font-family:var(--mono);font-size:11px">.*</span></div>
+    <div class="btn glass" style="width:34px">${I.pause}</div>
+    <div class="fld mono glass" style="width:${q ? 150 : 200}px;${q ? 'color:var(--text)' : ''}">${q ? 'home/energy/+' : '# Topic filter'}</div>
+    <div class="fld glass" style="flex:1;min-width:0;white-space:nowrap;${q ? 'color:var(--text);font-family:var(--mono);font-size:12px;box-shadow:0 0 0 2px rgba(47,140,255,.6)' : ''}">${I.search}${q ? q : 'Search payloads'}<span style="margin-left:auto;background:${q ? 'var(--accent)' : 'rgba(255,255,255,.16)'};color:#eee;border-radius:8px;padding:0 5px;font-family:var(--mono);font-size:11px">.*</span></div>
     ${I.filt}
     <span class="stat">${q ? '214 of 37,409' : '37,409 msgs · 88.6/s'}</span>
-    <div class="btn" style="width:30px">${I.trash}</div>
+    <div class="btn glass" style="width:34px">${I.trash}</div>
   </div>`;
 }
 function streamTable(n, cols, data = stream) {
   const rows = data.slice(0, n).map(r => `<tr class="${r[6] ? 'sel' : ''}">
       <td class="time">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3] ? pin : ''}</td><td>${r[4]}</td><td class="pl">${r[5].replace(/</g, '&lt;')}</td></tr>`).join('');
-  return `<table><colgroup><col style="width:108px"><col style="width:${cols.topic}px"><col style="width:44px"><col style="width:28px"><col style="width:76px"><col></colgroup>
-    <thead><tr><th>Time</th><th>Topic</th><th>QoS</th><th>R</th><th>Size</th><th>Payload</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<div class="tablewrap"><table><colgroup><col style="width:108px"><col style="width:${cols.topic}px"><col style="width:44px"><col style="width:28px"><col style="width:76px"><col></colgroup>
+    <thead><tr><th>Time</th><th>Topic</th><th>QoS</th><th>R</th><th>Size</th><th>Payload</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
-function detail(mode, tab) {
+function detail(mode) {
   return `<div class="detail">
     <div class="dhead"><div><div class="tp">home/energy/meter</div><div class="meta"><span>QoS 0</span><span>196 bytes</span><span>14:32:07.412</span></div></div>
-      <div style="margin-left:auto;display:flex;flex-direction:column;gap:6px;align-items:flex-end">
-        <div style="display:flex;gap:6px"><div class="btn"># Copy Topic</div><div class="btn">${I.copy} Copy Payload</div></div>
+      <div style="margin-left:auto;display:flex;flex-direction:column;gap:8px;align-items:flex-end">
+        <div style="display:flex;gap:6px"><div class="btn cap glass"># Copy Topic</div><div class="btn cap glass">${I.copy} Copy Payload</div></div>
         <div class="seg"><span class="${mode === 'auto' ? 'on' : ''}">Auto</span><span>Text</span><span class="${mode === 'hex' ? 'on' : ''}">Hex</span></div>
       </div></div>
     <pre>${json}</pre>
-    ${tabs(tab)}
   </div>`;
-}
-function tabs(tab) {
-  return `<div class="tabs"><div class="seg">${['Messages', 'History', 'Events'].map(t => `<span class="${t === tab ? 'on' : ''}">${t}</span>`).join('')}</div></div>`;
 }
 function historyPane() {
   // A smooth day of household power draw.
@@ -327,35 +355,34 @@ function historyPane() {
   return `<div class="col">
     <div style="display:flex;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)">
       <div><div style="font-family:var(--mono);font-size:12.5px">home/energy/meter</div><div style="font-size:22px;font-weight:500;margin-top:2px;font-variant-numeric:tabular-nums">1843</div></div>
-      <div class="btn" style="margin-left:auto;padding:0 10px;gap:14px">power_w <span style="font-size:9px;color:var(--text2)">⌃⌄</span></div>
+      <div class="btn cap glass" style="margin-left:auto;gap:14px">power_w <span style="font-size:9px;color:var(--text2)">⌃⌄</span></div>
     </div>
     <div class="chart-wrap">${svg}</div>
     <div class="legend">1,200 points</div>
     <div style="border-top:1px solid var(--line);flex:1;overflow:hidden">
       <table><colgroup><col style="width:100px"><col></colgroup><thead><tr><th>Time</th><th>Value</th></tr></thead><tbody>${rows}</tbody></table>
     </div>
-    ${tabs('History')}
   </div>`;
 }
 function publishPanel() {
   return `<div class="pub">
-    <div style="display:flex;align-items:flex-start;gap:8px;padding:12px 14px;border-bottom:1px solid #1d1d20">
+    <div style="display:flex;align-items:flex-start;gap:8px;padding:6px 14px 8px">
       <span class="dot" style="width:8px;height:8px;background:var(--green);margin-top:5px"></span>
       <div><div style="font-weight:600">Mosquitto</div><div class="sub" style="font-size:11px;color:var(--text2)">broker.local:1883</div></div>
       <span style="margin-left:auto;font-size:11px;color:var(--text3)">MQTT 5</span>
     </div>
-    <div style="height:12px"></div>
+    <div style="height:4px"></div>
     <div class="card">
       <div class="r"><span>Topic</span><span style="margin-left:auto;font-family:var(--mono);font-size:12px">devices/<span style="color:var(--orange)">{device}</span>/cmd</span></div>
       <div class="r"><span>device</span><span style="margin-left:auto;font-family:var(--mono);font-size:12px;background:var(--field);padding:2px 8px;border-radius:5px">sensor-0a3f</span></div>
       <div class="r"><span>seconds</span><span style="margin-left:auto;font-family:var(--mono);font-size:12px;background:var(--field);padding:2px 8px;border-radius:5px">30</span></div>
-      <div class="r"><span>QoS</span><div class="seg" style="margin-left:auto"><span>0</span><span class="on">1</span><span>2</span></div></div>
+      <div class="r"><span>QoS</span><div class="seg blue" style="margin-left:auto"><span>0</span><span class="on">1</span><span>2</span></div></div>
       
     </div>
     <div class="lbl">Payload</div>
     <div class="card" style="padding:8px">
-      <div class="seg" style="justify-content:space-between"><span>Text</span><span class="on">JSON</span><span>Hex</span><span>Base64</span><span>File</span></div>
-      <pre style="background:#1e1e21;border-radius:6px;margin-top:8px;padding:8px 10px;font-size:12px;flex:none">{
+      <div class="seg blue" style="justify-content:space-between"><span>Text</span><span class="on">JSON</span><span>Hex</span><span>Base64</span><span>File</span></div>
+      <pre style="background:rgba(0,0,0,.25);border-radius:8px;margin-top:8px;padding:8px 10px;font-size:12px;flex:none">{
   "action": "set_interval",
   "seconds": <span style="color:var(--orange)">{seconds}</span>
 }</pre>
@@ -370,46 +397,59 @@ function publishPanel() {
       <div class="r"><span style="color:var(--accent)">${I.send}</span><span>Request firmware info</span></div>
     </div>
     <div style="flex:1"></div>
-    <div style="padding:10px 12px;border-top:1px solid #3a3a3f">
+    <div style="padding:10px 12px 12px">
       <div style="font-size:12px;color:var(--green);margin-bottom:8px">● Connected</div>
-      <div style="background:var(--accent);border-radius:7px;height:30px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:500;color:#fff">${I.send} Publish to Mosquitto</div>
+      <div style="background:linear-gradient(180deg,#4a9bff,#2f7ff0);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 4px 14px rgba(47,140,255,.35);border-radius:16px;height:32px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:500;color:#fff">${I.send} Publish to Mosquitto</div>
     </div>
   </div>`;
 }
 
 function win({ pub = false, history = false, rows = 14, mode = 'auto', noSb = false, treeW = 210, q = '', data } = {}) {
-  const center = history ? historyPane() : `<div class="col">${streamToolbar(q)}${streamTable(rows, { topic: pub ? 200 : 230 }, data)}${detail(mode, 'Messages')}</div>`;
-  return `<div class="win">${noSb ? '' : sidebar()}<div class="main">${noSb ? titlebar().replace('<div class="titlebar">', '<div class="titlebar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span style="margin:0 6px">' + I.sidebar + '</span>') : titlebar()}<div class="body">${treePane(treeW)}${center}${pub ? publishPanel() : ''}</div></div></div>`;
+  const center = history ? historyPane() : `<div class="col">${streamToolbar(q)}${streamTable(rows, { topic: pub ? 200 : 230 }, data)}${detail(mode)}</div>`;
+  return `<div class="win">${noSb ? '' : sidebar()}<div class="main">${titlebar(history ? 'History' : 'Messages', noSb)}<div class="body">${treePane(treeW)}${center}${pub ? publishPanel() : ''}</div></div></div>`;
 }
 
 // ---------- slides ----------
 const slides = {
   1: () => `<div class="slide">
-      <div class="head"><h1>MQTT, <em>at a glance.</em></h1><p>A fast, native MQTT client for the Mac. Point a firehose at it.</p></div>
+      <div class="head"><h1>MQTT, <em>at a glance.</em></h1><p>A native MQTT client for the Mac, fast enough to point a firehose at.</p></div>
       <div class="stage" style="top:248px;transform:translateX(-50%) scale(.98)">${win({ rows: 12 })}</div></div>`,
-  2: () => `<div class="slide">
+  2: () => {
+    const st = (n, u, d) => `<div class="stat-tile"><div class="num">${n}<span>${u}</span></div><div class="cap">${d}</div></div>`;
+    return `<div class="slide">
+      <div class="head"><h1>Fast. <em>Really fast.</em></h1><p>Native Swift, built so the window stays smooth however much traffic arrives.</p></div>
+      <div class="stats">
+        ${st('875k', ' msg/s', 'messages taken in per second')}
+        ${st('5', '', 'screen updates for 100,000 messages')}
+        ${st('50k', '', 'live topics, with memory kept bounded')}
+        ${st('0', '', 'messages dropped by Perch in a 10,000-message broker test')}
+      </div>
+      <div class="foot-note">Perch's own benchmarks, release build on an Apple silicon Mac.</div>
+      <div class="stage" style="top:470px;transform:translateX(-50%) scale(.98)">${win({ rows: 16 })}</div></div>`;
+  },
+  3: () => `<div class="slide">
       <div class="left-copy"><h1>Your whole topic tree, <em>live.</em></h1>
         <p>Every level with message counts, rates and the latest value as it arrives.</p>
         <ul><li>Retained values pinned</li><li>Filter thousands of topics instantly</li><li>Clear retained messages in one click</li></ul></div>
       <div class="stage" style="left:610px;top:70px;transform:scale(1.32);transform-origin:top left">${win({ rows: 22, noSb: true, treeW: 360 })}</div></div>`,
-  3: () => `<div class="slide">
+  4: () => `<div class="slide">
       <div class="head"><h1>Read any payload. <em>Find any message.</em></h1><p>Pretty-printed JSON, text or hex. Filter by topic, search payloads with regex.</p></div>
       <div class="stage" style="top:240px;left:auto;right:-40px;transform:scale(1.12);transform-origin:top right">${win({ rows: 9, noSb: true, treeW: 230, q: '"power_w": 1[89]\\d\\d', data: found })}</div></div>`,
-  4: () => `<div class="slide">
+  5: () => `<div class="slide">
       <div class="head"><h1>Publish, save, <em>send again.</em></h1><p>Placeholders, saved commands, MQTT 5 properties and request/reply in one panel.</p></div>
       <div class="stage" style="top:240px;transform:translateX(-50%) scale(1.02)">${win({ pub: true, rows: 14, noSb: true, treeW: 230 })}</div></div>`,
-  5: () => `<div class="slide">
+  6: () => `<div class="slide">
       <div class="left-copy"><h1>Watch the <em>numbers move.</em></h1>
         <p>Pick any numeric field, even deep inside JSON, and Perch charts it over time.</p>
         <ul><li>Fields found automatically</li><li>Full history for every topic</li><li>Connection events logged</li></ul></div>
       <div class="stage" style="left:600px;top:70px;transform:scale(1.0);transform-origin:top left">${win({ history: true, noSb: true, treeW: 200 })}</div></div>`,
-  6: () => {
+  7: () => {
     const f = (ic, h, p) => `<div class="feat"><div class="ic">${ic}</div><h3>${h}</h3><p>${p}</p></div>`;
     const s = (d) => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
     return `<div class="slide">
       <div class="head" style="top:78px"><img class="appicon" src="icon.png"><h1 style="margin-top:8px">Built for <em>real brokers.</em></h1></div>
       <div class="grid">
-        ${f(s('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'), 'Keeps up', 'Point a firehose at it. A bounded buffer keeps the UI responsive.')}
+        ${f(s('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'), 'Fast and native', 'Hundreds of thousands of messages a second, and the window stays smooth.')}
         ${f(s('<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>'), 'MQTT 3.1.1 &amp; 5, TLS', 'Client certificates, user properties, content types and response topics.')}
         ${f(s('<path d="M21 12a9 9 0 11-3-6.7L21 8M21 3v5h-5"/>'), 'Reconnects on its own', 'Survives broker restarts, Wi‑Fi changes and sleep, then resubscribes.')}
         ${f(s('<path d="M3 7h6l2 2h10v10H3z"/>'), 'Organised connections', 'Group brokers into folders. Passwords live in your Keychain.')}
