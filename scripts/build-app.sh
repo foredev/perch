@@ -98,8 +98,8 @@ plutil -lint "$CONTENTS/Info.plist" >/dev/null
 # returns after every rebuild.
 #
 # Set PERCH_SIGN_IDENTITY to a code-signing certificate to fix that -- a self-signed one
-# is enough, since the identity only has to be *stable*, not trusted by Apple. See the
-# README section "Keychain prompts on every build".
+# is enough, since the identity only has to be *stable*, not trusted by Apple. See
+# docs/development.md, section "Keychain prompts on every build".
 IDENTITY="${PERCH_SIGN_IDENTITY:--}"
 if [ "$IDENTITY" = "-" ]; then
     printf 'Signing (ad-hoc; Keychain will re-prompt after each rebuild)...\n'

@@ -22,12 +22,12 @@ make app           # build dist/Perch.app as Perch Dev (dev.fore.perch.dev)
 ```
 
 `make app` builds Perch Dev, which has its own bundle ID, container and Keychain service,
-so it can sit next to the App Store Perch without touching its data. See "Building" in
-the README.
+so it can sit next to the App Store Perch without touching its data. See
+[docs/development.md](docs/development.md).
 
 `swift test` must pass on a machine with no network and no Docker. Integration tests
 run against a real `eclipse-mosquitto:2` container when Docker is available and skip
-otherwise. See the README for details.
+otherwise. See [docs/development.md](docs/development.md#testing) for details.
 
 ## Pull requests
 
