@@ -7,6 +7,14 @@ import SwiftUI
 // the control layer only — bars, buttons, fields, rails. Content (the stream, payloads, the
 // topic tree's rows, the chart) stays on a plain background so dense data stays legible.
 
+enum Glass {
+    /// True on macOS 26 and later, where the system draws Liquid Glass. For choosing
+    /// between whole layouts; for a single modifier, prefer the helpers below.
+    static var isAvailable: Bool {
+        if #available(macOS 26, *) { true } else { false }
+    }
+}
+
 extension View {
     /// A bar pinned to the top or bottom edge of a scrolling pane.
     ///
@@ -59,34 +67,14 @@ extension View {
         }
     }
 
-    /// A collapsed pane's rail, built around its glyph: a full-height strip of the given
-    /// width, all of it hit target. On macOS 26 and later the strip is clear and the glyph
-    /// sits on a small glass disc, a control floating at the pane's edge. Earlier the strip
-    /// is bare here; `glassRailFill()` on the button gives it its grey fill.
+    /// Lets a view run up under the toolbar on macOS 26 and later, where the toolbar is
+    /// see-through. Before that the toolbar is opaque, so the view stops below it.
     @ViewBuilder
-    func glassRail(width: CGFloat) -> some View {
+    func glassFullHeight() -> some View {
         if #available(macOS 26, *) {
-            frame(width: 22, height: 22)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .frame(width: width)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
+            ignoresSafeArea(.container, edges: .top)
         } else {
-            frame(width: width)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-        }
-    }
-
-    /// The quiet grey fill a collapsed rail had before macOS 26, applied to the button
-    /// rather than its label so pressing it dims only the glyph. Nothing on macOS 26 and
-    /// later, where the glyph's glass disc is the rail's only chrome.
-    @ViewBuilder
-    func glassRailFill() -> some View {
-        if #available(macOS 26, *) {
             self
-        } else {
-            background(.quaternary.opacity(0.4))
         }
     }
 }
