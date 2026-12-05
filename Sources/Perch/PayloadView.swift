@@ -60,7 +60,8 @@ struct PayloadView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        // 8 pt between the rows: at 4 the copy buttons and the format picker touched.
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(detail.topic)
                     .font(.system(.callout, design: .monospaced))

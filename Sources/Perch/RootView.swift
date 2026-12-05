@@ -74,20 +74,28 @@ struct TopicSelection: Equatable {
                         }
                     }
                     .frame(width: layout.topicTree.currentWidth)
-                } else {
+                } else if !Glass.isAvailable {
+                    // Before macOS 26 a collapsed pane leaves a rail to click. From 26 the
+                    // glass Toggle Topic Tree button in the toolbar does that job, and an
+                    // empty strip under a see-through toolbar only looked unfinished.
                     CollapsedRail(label: "Topic Tree") {
                         withAnimation(.easeOut(duration: 0.15)) { layout.topicTree.expand() }
                     }
                 }
 
-                PaneDivider(
-                    onChanged: { translation in
-                        let start = dragStartWidth ?? layout.topicTree.currentWidth
-                        dragStartWidth = start
-                        layout.topicTree.applyDrag(startWidth: start, translation: translation)
-                    },
-                    onEnded: { dragStartWidth = nil }
-                )
+                if layout.topicTree.needsUpdates || !Glass.isAvailable {
+                    PaneDivider(
+                        onChanged: { translation in
+                            let start = dragStartWidth ?? layout.topicTree.currentWidth
+                            dragStartWidth = start
+                            layout.topicTree.applyDrag(startWidth: start, translation: translation)
+                        },
+                        onEnded: { dragStartWidth = nil }
+                    )
+                    // A column divider runs the window's full height, up under the
+                    // see-through toolbar, as in Apple's own split views.
+                    .glassFullHeight()
+                }
 
                 if let id = model.selectedProfileID {
                     MessagePane(
@@ -184,6 +192,11 @@ struct TopicSelection: Equatable {
             ToolbarItem(placement: .primaryAction) {
                 ConnectButton(model: model)
             }
+            // Subscribe and Connect act on the broker and share one glass group; Publish
+            // opens a panel, so it stands apart. Before macOS 26 the toolbar has no groups.
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     layout.isPublishPanelOpen.toggle()
@@ -193,6 +206,21 @@ struct TopicSelection: Equatable {
                 .help(layout.isPublishPanelOpen
                       ? "Hide the publish panel (⇧⌘P)"
                       : "Compose a message for this broker (⇧⌘P)")
+            }
+            // The main pane's view switch, centred in the toolbar as in Apple's own apps. It
+            // used to float at the bottom of the pane, where on macOS 26 it re-measured
+            // itself every time the payload under it changed.
+            ToolbarItem(placement: .principal) {
+                Picker("View", selection: $mainTab) {
+                    ForEach(MainTab.allCases) { tab in
+                        Text(tab.label).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .disabled(model.selectedProfileID == nil)
+                .help("Show messages, a topic's history, or the connection's events")
             }
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -377,7 +405,8 @@ struct PaneDivider: View {
     }
 }
 
-/// A collapsed pane leaves a rail behind so it can be brought back without the menu.
+/// Before macOS 26 a collapsed pane leaves a rail behind so it can be brought back
+/// without the menu.
 struct CollapsedRail: View {
     let label: String
     let expand: () -> Void

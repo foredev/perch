@@ -63,7 +63,7 @@ that accumulate upward. Right-click a node to copy its topic, narrow the stream 
 publish to it, send a matching command, or clear a retained value (confirmed first,
 since it affects every future subscriber).
 
-**History and charts.** Select a topic and open the **History** tab, or choose
+**History and charts.** Select a topic and choose **History** in the toolbar, or choose
 **Chart This Topic** from its context menu. It plots a numeric payload or a JSON field
 picked by a dotted path such as `nested.cells.0`. Numbers are strict: `true` and
 `"78.4"` are not plotted, and messages without the field are skipped and counted.

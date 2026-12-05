@@ -62,18 +62,6 @@ struct MessagePane: View {
         VStack(spacing: 0) {
             let rows = tab == .messages ? (stream?.rows() ?? []) : []
 
-            if tab == .messages {
-                FilterBar(
-                    model: model,
-                    profileID: profileID,
-                    filter: $filter,
-                    shownRowCount: rows.count,
-                    rowLimit: Self.rowLimit,
-                    searchWasTruncated: stream?.searchWasTruncated ?? false
-                )
-                Divider()
-            }
-
             switch tab {
             case .history:
                 if let topic = selectedTopic, !topic.isEmpty {
@@ -88,10 +76,22 @@ struct MessagePane: View {
             case .events:
                 EventLogView(model: model, profileID: profileID)
             case .messages:
+                // Pinned over the stream, which scrolls under it on macOS 26 and later.
+                // Before that it stacks above the stream behind a hairline.
                 messages(rows: rows)
+                    .glassBar(edge: .top, fallback: .stacked(divider: true)) {
+                        FilterBar(
+                            model: model,
+                            profileID: profileID,
+                            filter: $filter,
+                            shownRowCount: rows.count,
+                            rowLimit: Self.rowLimit,
+                            searchWasTruncated: stream?.searchWasTruncated ?? false
+                        )
+                    }
             }
         }
-        .safeAreaInset(edge: .bottom) { tabBar }
+        .glassBar(edge: .bottom) { droppedNotice }
         // Selecting a message that has since been evicted would show a stale payload.
         .onChange(of: model.statistics(for: profileID)?.droppedCount) { _, _ in
             if let selection, stream?.detail(for: selection) == nil {
@@ -154,25 +154,17 @@ struct MessagePane: View {
         }
     }
 
-    private var tabBar: some View {
-        HStack(spacing: 8) {
-            Picker("", selection: $tab) {
-                ForEach(Tab.allCases) { tab in
-                    Text(tab.label).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 250)
-
-            if let dropped = model.statistics(for: profileID)?.droppedCount, dropped > 0 {
-                Label("\(dropped) messages dropped — history is bounded", systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-            Spacer()
+    /// Says when the bounded history has dropped messages. Only there when it has: the
+    /// tabs that used to share this bar are in the toolbar now (see RootView).
+    @ViewBuilder
+    private var droppedNotice: some View {
+        if let dropped = model.statistics(for: profileID)?.droppedCount, dropped > 0 {
+            Label("\(dropped) messages dropped — history is bounded", systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(.bar)
     }
 }

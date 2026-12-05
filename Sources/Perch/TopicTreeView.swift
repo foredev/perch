@@ -30,37 +30,10 @@ struct TopicTreeView: View {
 
     private var treeSection: some View {
         VStack(spacing: 0) {
-            header
-
-            if let outline {
-                let rows = outline.rows(expanded: expanded, search: search)
-                if rows.isEmpty {
-                    Placeholder(
-                        icon: search.isEmpty ? "list.bullet.indent" : "magnifyingglass",
-                        title: search.isEmpty ? "No topics yet" : "No topics match",
-                        detail: search.isEmpty ? "Topics appear as messages arrive." : "Try a shorter search."
-                    )
-                } else {
-                    List(rows, selection: $selection) { row in
-                        TopicRow(row: row, latest: outline.latestValue(at: row.path), expanded: $expanded)
-                            .tag(row.path)
-                            .contextMenu { menu(for: row) }
-                    }
-                    .listStyle(.inset)
-                    .environment(\.defaultMinListRowHeight, 26)
-                    // Space pauses the stream here too, as it does in the stream itself.
-                    .onKeyPress(.space) {
-                        model.togglePause(profileID)
-                        return .handled
-                    }
-                }
-            } else {
-                Placeholder(
-                    icon: "list.bullet.indent",
-                    title: "Topic tree",
-                    detail: "Connect to a broker to browse topics."
-                )
-            }
+            // The header rides on the tree itself, so on macOS 26 the rows scroll under it.
+            // Before that it stacks above the tree, which stops at its edge.
+            tree
+                .glassBar(edge: .top, fallback: .stacked()) { header }
 
             if outline?.isCapped == true {
                 Label("Topic limit reached — new topics are counted but not listed",
@@ -96,18 +69,56 @@ struct TopicTreeView: View {
         }
     }
 
+    @ViewBuilder
+    private var tree: some View {
+        if let outline {
+            let rows = outline.rows(expanded: expanded, search: search)
+            if rows.isEmpty {
+                Placeholder(
+                    icon: search.isEmpty ? "list.bullet.indent" : "magnifyingglass",
+                    title: search.isEmpty ? "No topics yet" : "No topics match",
+                    detail: search.isEmpty ? "Topics appear as messages arrive." : "Try a shorter search."
+                )
+            } else {
+                List(rows, selection: $selection) { row in
+                    TopicRow(row: row, latest: outline.latestValue(at: row.path), expanded: $expanded)
+                        .tag(row.path)
+                        .contextMenu { menu(for: row) }
+                }
+                .listStyle(.inset)
+                .environment(\.defaultMinListRowHeight, 26)
+                // Space pauses the stream here too, as it does in the stream itself.
+                .onKeyPress(.space) {
+                    model.togglePause(profileID)
+                    return .handled
+                }
+            }
+        } else {
+            Placeholder(
+                icon: "list.bullet.indent",
+                title: "Topic tree",
+                detail: "Connect to a broker to browse topics."
+            )
+        }
+    }
+
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(.secondary)
-            TextField("Filter topics", text: $search)
-                .textFieldStyle(.plain)
-                .font(.callout)
-            if !search.isEmpty {
-                Button { search = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+            // The same field chrome as the stream's filters, so on macOS 26 this reads as
+            // a search field over the tree rather than one more row.
+            HStack(spacing: 4) {
+                Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(.secondary)
+                TextField("Filter topics", text: $search)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+                if !search.isEmpty {
+                    Button { search = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
+            .filterFieldChrome(maxWidth: .infinity)
             if let count = model.statistics(for: profileID)?.topicCount, count > 0 {
                 Text("\(count)")
                     .font(.caption)
@@ -117,8 +128,7 @@ struct TopicTreeView: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(.bar)
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder

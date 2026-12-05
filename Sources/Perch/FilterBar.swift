@@ -7,6 +7,10 @@ import SwiftUI
 /// that is merely *set* rather than typed — QoS, retained-only — lives behind a single
 /// menu. An earlier bar put Q0, Q1, Q2 and a retained pin on the toolbar permanently, all
 /// four lit, which made a bar that was filtering nothing the busiest thing in the window.
+///
+/// The bar draws no background of its own: attach it with `glassBar(edge: .top)` to the
+/// pane it filters, which floats it over the stream on macOS 26 and puts it on the `.bar`
+/// material before.
 struct FilterBar: View {
     let model: AppModel
     let profileID: UUID
@@ -68,7 +72,6 @@ struct FilterBar: View {
                 note("Only the most recent messages were searched", color: .secondary)
             }
         }
-        .background(.bar)
         .onReceive(of: .perchFocusSearch) { searchFocused = true }
     }
 
@@ -177,7 +180,7 @@ extension View {
     func filterFieldChrome(maxWidth: CGFloat) -> some View {
         padding(.horizontal, 6)
             .padding(.vertical, 3)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+            .glassField()
             .frame(maxWidth: maxWidth)
     }
 }
