@@ -96,6 +96,9 @@ struct ConnectionsSidebar: View {
                     editing = .new(in: nil)
                 } label: {
                     Label("Add Broker", systemImage: "plus")
+                        // Wrapping split it into "Add / Broke / r" in a narrow sidebar.
+                        .lineLimit(1)
+                        .fixedSize()
                 }
                 .buttonStyle(.plain)
                 .help("Add a broker")

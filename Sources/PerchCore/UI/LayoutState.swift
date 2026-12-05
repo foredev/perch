@@ -45,6 +45,19 @@ public struct PaneState: Codable, Sendable, Equatable {
         isCollapsed.toggle()
     }
 
+    /// This pane's width and collapsed state within `limits`' minimum and maximum.
+    ///
+    /// Limits are saved with the layout, so without this a limit raised in a later
+    /// version would never reach a layout saved before it.
+    public func clamped(to limits: PaneState) -> PaneState {
+        PaneState(
+            preferredWidth: expandedWidth,
+            minimumWidth: limits.minimumWidth,
+            maximumWidth: limits.maximumWidth,
+            isCollapsed: isCollapsed
+        )
+    }
+
     /// Applies a divider drag of `translation` points from the width the pane had when
     /// the gesture began. Keeping this in the model means the snap and clamp rules are
     /// the same whether a pane is resized by drag, menu or restore.
@@ -80,7 +93,8 @@ public struct LayoutState: Codable, Sendable, Equatable {
     public var isPublishPanelOpen: Bool
 
     public init(
-        sidebar: PaneState = PaneState(preferredWidth: 280, minimumWidth: 180, maximumWidth: 480),
+        // The minimum keeps the sidebar's footer (Add Broker, New Folder, GitHub) on one line.
+        sidebar: PaneState = PaneState(preferredWidth: 300, minimumWidth: 240, maximumWidth: 480),
         topicTree: PaneState = PaneState(preferredWidth: 320, minimumWidth: 200, maximumWidth: 700),
         payloadHeight: Double = LayoutState.defaultPayloadHeight,
         isPublishPanelOpen: Bool = false
@@ -99,8 +113,10 @@ public struct LayoutState: Codable, Sendable, Equatable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = LayoutState()
-        sidebar = try container.decodeIfPresent(PaneState.self, forKey: .sidebar) ?? defaults.sidebar
-        topicTree = try container.decodeIfPresent(PaneState.self, forKey: .topicTree) ?? defaults.topicTree
+        sidebar = try container.decodeIfPresent(PaneState.self, forKey: .sidebar)?
+            .clamped(to: defaults.sidebar) ?? defaults.sidebar
+        topicTree = try container.decodeIfPresent(PaneState.self, forKey: .topicTree)?
+            .clamped(to: defaults.topicTree) ?? defaults.topicTree
         payloadHeight = try container.decodeIfPresent(Double.self, forKey: .payloadHeight)
             ?? defaults.payloadHeight
         isPublishPanelOpen = try container.decodeIfPresent(Bool.self, forKey: .isPublishPanelOpen)
