@@ -207,6 +207,21 @@ struct TopicSelection: Equatable {
                       ? "Hide the publish panel (⇧⌘P)"
                       : "Compose a message for this broker (⇧⌘P)")
             }
+            // The main pane's view switch, centred in the toolbar as in Apple's own apps. It
+            // used to float at the bottom of the pane, where on macOS 26 it re-measured
+            // itself every time the payload under it changed.
+            ToolbarItem(placement: .principal) {
+                Picker("View", selection: $mainTab) {
+                    ForEach(MainTab.allCases) { tab in
+                        Text(tab.label).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .disabled(model.selectedProfileID == nil)
+                .help("Show messages, a topic's history, or the connection's events")
+            }
             ToolbarItem(placement: .navigation) {
                 Button {
                     withAnimation(.easeOut(duration: 0.15)) { layout.topicTree.toggle() }
