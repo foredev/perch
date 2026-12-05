@@ -48,6 +48,15 @@ printf 'Assembling %s...\n' "$APP"
 rm -rf "$APP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 cp "$BINARY" "$CONTENTS/MacOS/Perch"
+
+# Record the SDK Perch was really built with. SwiftPM links with the deployment target
+# as the SDK version too (sdk 15.0), and AppKit decides from that version which design
+# an app gets: a binary that claims SDK 15 runs in compatibility mode on macOS 26 and
+# later, with no Liquid Glass in its toolbar, sidebar or controls.
+MIN_OS="$(plutil -extract LSMinimumSystemVersion raw Resources/Info.plist)"
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+vtool -set-build-version macos "$MIN_OS" "$SDK_VERSION" -replace \
+    -output "$CONTENTS/MacOS/Perch" "$CONTENTS/MacOS/Perch"
 cp Resources/Info.plist "$CONTENTS/Info.plist"
 # Resources/Info.plist holds the store values; a dev bundle rewrites only its own copy.
 if [ "$VARIANT" = dev ]; then
