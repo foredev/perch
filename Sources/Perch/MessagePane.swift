@@ -62,18 +62,6 @@ struct MessagePane: View {
         VStack(spacing: 0) {
             let rows = tab == .messages ? (stream?.rows() ?? []) : []
 
-            if tab == .messages {
-                FilterBar(
-                    model: model,
-                    profileID: profileID,
-                    filter: $filter,
-                    shownRowCount: rows.count,
-                    rowLimit: Self.rowLimit,
-                    searchWasTruncated: stream?.searchWasTruncated ?? false
-                )
-                Divider()
-            }
-
             switch tab {
             case .history:
                 if let topic = selectedTopic, !topic.isEmpty {
@@ -88,10 +76,22 @@ struct MessagePane: View {
             case .events:
                 EventLogView(model: model, profileID: profileID)
             case .messages:
+                // Pinned over the stream, which scrolls under it on macOS 26 and later.
+                // Before that it stacks above the stream behind a hairline.
                 messages(rows: rows)
+                    .glassBar(edge: .top, fallback: .stacked(divider: true)) {
+                        FilterBar(
+                            model: model,
+                            profileID: profileID,
+                            filter: $filter,
+                            shownRowCount: rows.count,
+                            rowLimit: Self.rowLimit,
+                            searchWasTruncated: stream?.searchWasTruncated ?? false
+                        )
+                    }
             }
         }
-        .safeAreaInset(edge: .bottom) { tabBar }
+        .glassBar(edge: .bottom) { tabBar }
         // Selecting a message that has since been evicted would show a stale payload.
         .onChange(of: model.statistics(for: profileID)?.droppedCount) { _, _ in
             if let selection, stream?.detail(for: selection) == nil {
@@ -173,6 +173,5 @@ struct MessagePane: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(.bar)
     }
 }

@@ -86,7 +86,11 @@ struct ConnectionsSidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom) {
+        // A bar rather than a band: on macOS 26 the buttons sit directly on the sidebar's
+        // glass, plain like Apple's own sidebar footers, and the list scrolls under them.
+        // The list is inset by the bar's height, so the root drop strip after the last row
+        // still scrolls clear of it.
+        .glassBar(edge: .bottom) {
             HStack(spacing: 10) {
                 Button {
                     editing = .new(in: nil)
@@ -110,7 +114,6 @@ struct ConnectionsSidebar: View {
                 GitHubButton()
             }
             .padding(8)
-            .background(.bar)
         }
     }
 

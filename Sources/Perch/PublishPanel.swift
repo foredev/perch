@@ -37,26 +37,25 @@ struct PublishPanel: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            Form {
-                messageSection
-                if draft.hasPlaceholders {
-                    valuesSection
-                }
-                payloadSection
-                replySection
-                if isV5 {
-                    propertiesSection
-                }
-                repliesSection
-                commandsSection
+        // The header and footer are bars on the form, so on macOS 26 the composer scrolls
+        // under them. Before that they stack above and below it behind hairlines, as they
+        // always did, and only the footer sits on the bar material.
+        Form {
+            messageSection
+            if draft.hasPlaceholders {
+                valuesSection
             }
-            .formStyle(.grouped)
-            Divider()
-            footer
+            payloadSection
+            replySection
+            if isV5 {
+                propertiesSection
+            }
+            repliesSection
+            commandsSection
         }
+        .formStyle(.grouped)
+        .glassBar(edge: .top, fallback: .stacked(divider: true, material: false)) { header }
+        .glassBar(edge: .bottom, fallback: .stacked(divider: true)) { footer }
         .onAppear {
             fillBlanks()
             if draft.properties.responseTopic != nil { isReplyExpanded = true }
@@ -372,7 +371,7 @@ struct PublishPanel: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .glassProminentControl()
             .controlSize(.large)
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!isConnected || validationError != nil)
@@ -380,7 +379,6 @@ struct PublishPanel: View {
         }
         .font(.callout)
         .padding(12)
-        .background(.bar)
         .confirmationDialog(RetainedConfirmation.title, isPresented: $confirmingRetained, titleVisibility: .visible) {
             Button("Publish Retained", role: .destructive) { send() }
             Button("Cancel", role: .cancel) {}

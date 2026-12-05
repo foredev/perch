@@ -184,6 +184,11 @@ struct TopicSelection: Equatable {
             ToolbarItem(placement: .primaryAction) {
                 ConnectButton(model: model)
             }
+            // Subscribe and Connect act on the broker and share one glass group; Publish
+            // opens a panel, so it stands apart. Before macOS 26 the toolbar has no groups.
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     layout.isPublishPanelOpen.toggle()
@@ -384,15 +389,14 @@ struct CollapsedRail: View {
 
     var body: some View {
         Button(action: expand) {
+            // The whole strip stays the hit target; only what it draws changes with the OS.
             Image(systemName: "chevron.right")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: PaneState.railWidth)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
+                .glassRail(width: PaneState.railWidth)
         }
         .buttonStyle(.plain)
-        .background(.quaternary.opacity(0.4))
+        .glassRailFill()
         .help("Show \(label)")
         .accessibilityLabel("Show \(label)")
     }
