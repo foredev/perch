@@ -180,6 +180,18 @@ import Testing
         #expect(restored.isPublishPanelOpen == false)
     }
 
+    @Test func aSavedSidebarNarrowerThanTodaysMinimumWidensToIt() throws {
+        // Saved when the minimum was 180, which let the footer's Add Broker wrap.
+        let stored = """
+        {"sidebar":{"isCollapsed":false,"minimumWidth":180,"maximumWidth":480,"expandedWidth":221}}
+        """
+
+        let restored = try LayoutState(storedValue: stored)
+
+        #expect(restored.sidebar.minimumWidth == LayoutState().sidebar.minimumWidth)
+        #expect(restored.sidebar.currentWidth == LayoutState().sidebar.minimumWidth)
+    }
+
     @Test func corruptStoredValueFallsBackToDefaults() {
         let restored = try? LayoutState(storedValue: "not-json")
 
